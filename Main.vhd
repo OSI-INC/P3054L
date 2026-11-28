@@ -129,8 +129,8 @@ architecture behavior of main is
 	signal FCKEN : boolean; 
 	constant fck_num_gates : natural := 26;
 	signal fck_mask : fck_mask_type;
-	attribute syn_keep of TCK, FCK, PCK, MCK, FCKEN, fck_mask : signal is true;
-	attribute nomerge of TCK, FCK, PCK, MCK, FCKEN, fck_mask : signal is ""; 
+	attribute syn_keep of TCK, FCK, PCK, MCK, FCKEN : signal is true;
+	attribute nomerge of TCK, FCK, PCK, MCK, FCKEN : signal is ""; 
 	attribute syn_keep of fck_mask : signal is true;
 	attribute nomerge of fck_mask : signal is ""; 
 
@@ -493,14 +493,16 @@ begin
 -- Reader. It runs off the falling edge of PCK. It starts up when-- it sees ADCRQ xor ADCACK. The Fast Clock (FCK) also starts up
 -- when ADCRQ xor ADCACK, so the Processor Clock (PCK) that drives
 -- the reader will be running. When the ADCCAL flag is set, the reader
--- performs an extra-long read that initiates the ADC self-calibration
--- provided that this is the first ADC read after power-up. At all other
--- times, the reader performs a fourteen-bit sample read. To prepare for
--- these bits, the reader shifts four leading zeros into the sample
--- data register by asserting ADCSHSD and assigning ADCBIT. The 
--- fourteen ADC bits follow, and then zero to four more zeros as 
--- directed by adc_shift. The reader asserts ACCADD and ADCSMWR to
--- accumulate and store.
+-- performs an extra-long read that initiates the ADC self-calibration.
+-- This calibration will be effective only if it is performed on the 
+-- first ADC read after power-up. The Software Dispatcher will
+-- request calibration during its boot procedure. When ADCCAL is not 
+-- set, the reader performs a fourteen-bit sample read. To prepare 
+-- for these bits, the reader shifts four leading zeros into the 
+-- sample data register by asserting ADCSHSD and assigning ADCBIT. 
+-- The fourteen ADC bits follow, and then zero to four more zeros 
+-- as directed by adc_shift. The reader asserts ACCADD and ADCSMWR 
+-- to accumulate and store.
 	ADC_Reader : process (all) is
 		variable state, next_state : natural range 0 to 63 := 0;
 		constant calib_end : natural := 50;
@@ -769,7 +771,7 @@ begin
 			CMDACK <= false;
 			SRACK <= false;
 			ADCRQ <= false;
-			ADCCAL <= true;
+			ADCCAL <= false;
 			TXRQ <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
@@ -1394,8 +1396,7 @@ begin
 			-- There are two possible sources of error: a failure in the cyclic 
 			-- redundancy check (CRCERR) or an empty command memory (CME). If 
 			-- either of these are asserted, we go back to idle and discard the 
-			-- command. Whether the command is valid or not, we assert CMRD to 
-			-- clock the first byte out of the command memory FIFO. 
+			-- command.
 			if (state = check_cmd_s) then
 				if CRCERR or (CME = '1') then 
 					next_state := idle_s;
@@ -1406,8 +1407,7 @@ begin
 			end if;
 
 			-- We have a completed command in memory, waiting for the CPU to read it out.
-			-- We assert CMDRDY and wait until the CPU asserts CPRST. The command processor
-			-- will ignore any further command transmission.
+			-- The command processor will ignore any further command transmission.
 			if (state = complete_s) then
 				if (CMDRQ xor CMDACK) then
 					next_state := complete_s;

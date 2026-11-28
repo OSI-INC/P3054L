@@ -141,7 +141,47 @@ jp nz,srd_wait
 ld A,(0x08)
 ld (mmu_dack),A
 
+; Check for a command processing request.
+
 check_cmd:
+ld A,(mmu_drq)
+and A,(0x02)
+jp z,main_done
+
+; Check the high byte of the target identifier.
+
+ld (mmu_cmp),A
+ld A,(mmu_cmp)
+sub A,(0xAA)
+jp nz,cmd_done
+
+; Check the low byte of the target identifier.
+
+ld (mmu_cmp),A
+ld A,(mmu_cmp)
+sub A,(0x55)
+jp nz,cmd_done
+
+; Check for instruction 65, Set Fast Clock Mask.
+
+ld (mmu_cmp),A
+ld A,(mmu_cmp)
+sub A,(65)
+jp nz,cmd_done
+
+; Read the instruction parameter and set the mask.
+
+ld (mmu_cmp),A
+ld A,(mmu_cmp)
+ld (mmu_fck),A
+
+; Acknowledge the command processing request.
+
+cmd_done:
+ld A,(0x02)
+ld (mmu_dack),A
+
+main_done:
 
 jp main_loop
 
