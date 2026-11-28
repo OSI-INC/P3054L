@@ -68,6 +68,9 @@
 -- completion. Size 633 LUTs. Maximum PCK is 8.3 MHz at 
 -- VCC = 1.14 V. We are running PCK at 2.5 MHz.
 
+-- V2.10 [28-NOV-26] Add configuration of TMP117 using RMC5
+-- I2C routine, working.
+
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -1429,5 +1432,5 @@ begin
 		CMDRCV <= (state > idle_s) and (state < complete_s);
 	end process;
 	
-	TP <= to_std_logic(CMDRQ);
+	TP <= to_std_logic(FCKEN);
 end behavior;

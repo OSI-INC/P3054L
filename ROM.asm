@@ -30,6 +30,8 @@ const reg_D     0x0102
 const reg_E     0x0103
 const reg_H     0x0104
 const reg_L     0x0105
+const scr_0     0x0106
+const scr_1     0x0107
 
 ; Boot and Interrupt Vectors.
 
@@ -43,6 +45,11 @@ include "I2C.asm"
 ; Main Program.
 
 main:
+
+; We assume we are booting. Turn on the LED.
+
+ld A,(0x04)
+ld (mmu_led),A
 
 ; Acquire from all four ADCs so as to calibrate them.
 
@@ -65,12 +72,34 @@ ld (reg_B),A
 sub A,(4)
 jp nz,adc_calib_loop
 
+; Configure the TMP117 for one-shot measurement.
+; After one conversion, the sensor enters shutdown.
+
+ld A,(0x49)
+ld (reg_H),A
+ld A,(0x01)
+ld (reg_L),A
+ld A,(0x0C)
+ld (scr_0),A
+ld A,(0x00)
+ld (scr_1),A
+ld A,(2)
+ld (reg_C),A
+ld IX,scr_0
+call i2c_wr
+
 ; Acknowledge the boot request. Wen we do this,
 ; the processor clock will stop unless there is
 ; a pending dispatch.
 
 ld A,(0x04)
 ld (mmu_dack),A
+
+; Turn off the LED.
+
+ld A,(0x00)
+ld (mmu_led),A
+
 
 ; Main Loop.
 
