@@ -423,16 +423,11 @@ begin
 --
 -- The scheduler provides the Millisecond Clock (MCK), which runs at 
 -- 1024 Hz and is used by the Command Processor for delays.
---
--- The scheduler sets the ADCCAL flag upon RESET and clears it after the
--- first completion of the Sensor Reader. The calibration is effective 
--- only after power-up.
 	Telemetry_Scheduler : process (all) is
 		constant cycle_len : positive := 32;
 		variable state, next_state : natural range 0 to cycle_len-1;
 	begin
 		if (RESET = '1') then
-			ADCCAL <= true;
 			TDRQ <= false;
 			SRRQ <= false;
 			MCK <= '0';
@@ -442,8 +437,6 @@ begin
 
 			if (state = 2) then
 				SRRQ <= not SRRQ;
-			elsif (state = 15) then
-				ADCCAL <= false;
 			elsif (state = to_integer(unsigned(transmit_shift))+16) then
 				TDRQ <= not TDRQ;
 			end if;
@@ -776,6 +769,7 @@ begin
 			CMDACK <= false;
 			SRACK <= false;
 			ADCRQ <= false;
+			ADCCAL <= true;
 			TXRQ <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
@@ -901,6 +895,7 @@ begin
 							-- Canonical offset mmu_shift.
 							if (mcu_addr(0) = '1') then
 								adc_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
+								ADCCAL <= (mcu_data_out(7) = '1');
 							end if;
 							
 							-- The telemetry channel number register. Canonical offset 
@@ -965,7 +960,7 @@ begin
 -- td_chan. The transmitter runs off TCK so as to produce the telemetry
 -- protocol's required 5 MBPS transmission rate. Thus, FCK must be running
 -- so as to provide TCK. Clock FCK will be running when TXRQ xor TXACK 
--- as well. When done, the transmitter set TXACK equal to TXRQ.
+-- as well. When done, the transmitter sets TXACK equal to TXRQ.
 	Message_Transmitter : process (all) is
 		variable chan_num, set_num, completion_code : 
 			natural range 0 to 15; -- set number for data
@@ -986,7 +981,7 @@ begin
 			num_xmit_bits + num_stop_bits; 
 		variable chan_bits : nibble_type;
 		variable cc_bits : nibble_type;
-		variable state, next_state : natural range 0 to 63; -- Stample Transmit State
+		variable state, next_state : natural range 0 to 63;
 	begin
 		-- The channel number, set number, and completion code are a function of the 
 		-- device id and the channel offset, which we calculate here.

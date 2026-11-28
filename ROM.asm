@@ -22,7 +22,7 @@ const mmu_i2cA1 0x0283
 const mmu_i2cZ0 0x0284
 const mmu_i2cZ1 0x0285
 
-; Working Regiser Locations.
+; Scratchpad Register Locations.
 
 const reg_B     0x0100 
 const reg_C     0x0101
@@ -44,7 +44,30 @@ include "I2C.asm"
 
 main:
 
-; Acknowledge the boot request.
+; Acquire from all four ADCs so as to calibrate them.
+
+ld A,(0)
+ld (reg_B),A
+adc_calib_loop:
+ld A,(reg_B)
+ld (mmu_saddr),A
+ld A,(0x84)
+ld (mmu_shift),A
+ld A,(0x10)
+ld (mmu_dack),A
+adc_calib_wait:
+ld A,(mmu_drq)
+and A,(0x10)
+jp nz,adc_calib_wait
+ld A,(reg_B)
+add A,(1)
+ld (reg_B),A
+sub A,(4)
+jp nz,adc_calib_loop
+
+; Acknowledge the boot request. Wen we do this,
+; the processor clock will stop unless there is
+; a pending dispatch.
 
 ld A,(0x04)
 ld (mmu_dack),A
@@ -78,8 +101,9 @@ ld A,(mmu_drq)
 and A,(0x20)
 jp nz,tx_wait
 
-; Reset sample accumulator and write zero to the
-; sample memory. Acknowledge the dispatch request.
+; Reset sample accumulator and write a zero to the
+; sample memory location. Acknowledge the dispatch 
+; request.
 
 ld A,(0x01)
 ld (mmu_sacc),A
