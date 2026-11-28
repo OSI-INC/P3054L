@@ -57,10 +57,16 @@
 -- our VCC = 1.02 V. We see zero-glitches in telemetry signals 
 -- after programming, when chip is warm, then they stop.
 
--- V2.9 [27-NOV-26] Moving the Software Dispatcher to PCK = 2.5 MHz.
+-- V2.9 [28-NOV-26] Moving the Software Dispatcher to PCK = 2.5 MHz.
 -- Change Telemetry Manger to Telemetry Scheduler and move the
 -- Sensor Reader into the Software Dispatcher. Rearrange control
--- space to simplify decoding.
+-- space to simplify decoding. Move control of ADCCAL into the
+-- Software Dispatcher. Implement reception of command 65 to 
+-- adjust fck_mask, transmit at 1024 SPS on X1 and sample. Tested
+-- and working. All handshakes are now request and acknowledge
+-- toggling. We enable FCK whenever a handshake is pending for
+-- completion. Size 633 LUTs. Maximum PCK is 8.3 MHz at 
+-- VCC = 1.14 V. We are running PCK at 2.5 MHz.
 
 
 library ieee;
