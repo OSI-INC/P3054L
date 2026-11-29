@@ -69,7 +69,10 @@
 -- VCC = 1.14 V. We are running PCK at 2.5 MHz.
 
 -- V2.10 [28-NOV-26] Add configuration of TMP117 using RMC5
--- I2C routine, working.
+-- I2C routine, working. Move ADC Reader, Sample Memory, Sample
+-- Data Register, and Sample Accumulator back over to FCK and
+-- use new PCK Strobe (PCKS) signal to pick out one in four FCK-- periods so that signals generated on PCK by the Software 
+-- Dispatcher when they are applied to these faster machines.
 
 
 library ieee;
@@ -134,12 +137,14 @@ architecture behavior of main is
 -- not be always increasing with mask bit index. We find the period
 -- of the ring oscillator is more consistent from one compile to 
 -- the next if we preserve the control signals too.
-	signal TCK, FCK, PCK, MCK : std_logic;
+	signal TCK, FCK, PCK, PCKS, MCK : std_logic;
+	attribute syn_keep of TCK, FCK, PCK, PCKS, MCK : signal is true;
+	attribute nomerge of TCK, FCK, PCK, PCKS, MCK : signal is ""; 
 	signal FCKEN : boolean; 
+	attribute syn_keep of FCKEN : signal is true;
+	attribute nomerge of FCKEN : signal is ""; 
 	constant fck_num_gates : natural := 26;
 	signal fck_mask : fck_mask_type;
-	attribute syn_keep of TCK, FCK, PCK, MCK, FCKEN : signal is true;
-	attribute nomerge of TCK, FCK, PCK, MCK, FCKEN : signal is ""; 
 	attribute syn_keep of fck_mask : signal is true;
 	attribute nomerge of fck_mask : signal is ""; 
 
@@ -384,17 +389,36 @@ begin
 		);
 		
 -- The Clock Divider produces the Transmit Clock (TCK) for the-- Message Transmitter, 5 MHz, and the Processor Clock (PCK) for
--- the Software Dispatcher, 2.5 MHz.
+-- the Software Dispatcher, 2.5 MHz, and PCK Strobe for use
+-- with Software Dispatcher signals that control processes that
+-- run on FCK.
 	Clock_Divider : process (all) is
+	constant max_count : natural := 4;
+	variable state : natural range 0 to max_count-1;
 	begin
 		if falling_edge(FCK) then
-			TCK <= not TCK;
-			if TCK = '1' then
-				PCK <= not PCK;
-			end if;
+			case state is 
+			when 0 => 
+				TCK <= '1';
+				PCK <= '1';
+				PCKS <= '1';
+			when 1 =>
+				TCK <= '0';
+				PCK <= '1';
+				PCKS <= '0';
+			when 2 =>
+				TCK <= '1';
+				PCK <= '0';
+				PCKS <= '0';
+			when 3 =>
+				TCK <= '0';
+				PCK <= '0';
+				PCKS <= '0';
+			end case;
+			state := (state + 1) mod max_count;
 		end if;
 	end process;
-	
+
 -- The Telemetry Scheduler cycles through thirty-two states. It runs-- off the rising edge of RCK, and so completes its cycles at 
 -- 1024 Hz. In states zero and one, it does nothing, so as to make 
 -- sure that the dispatch processes initiated in the previous cycle 
@@ -464,9 +488,9 @@ begin
 -- the sum of up to sixteen of fourteen-bit ADC samples. The 
 -- sample memory runs off the Processor Clock (PCK).
 	Sample_Memory : entity SMRAM port map (
-		Clock => not PCK,
+		Clock => not FCK,
 		ClockEn => '1',
- 		WE => ADCWRSM or SDWRSM,
+ 		WE => ADCWRSM or (SDWRSM and PCKS),
 		Address => sd_addr, 
 		Data => acc_data,
 		Q => smem_data);
@@ -476,8 +500,8 @@ begin
 -- any one of the shift signals provided by those same processes.
 	Sample_Register : process (all) is
 	begin
-		if falling_edge(PCK) then
-			if ADCSHSD or SDSHSD then
+		if falling_edge(FCK) then
+			if ADCSHSD or (SDSHSD and (PCKS = '1')) then
 				sample_data(17 downto 1) <= sample_data(16 downto 0);
 				sample_data(0) <=
 					(ADCBIT and to_std_logic(ADCSHSD))
@@ -493,8 +517,8 @@ begin
 		DataA => sample_data,
 		DataB => smem_data,
 		Result => acc_data,
-		Clock => not PCK,
-		ClockEn => ADCADD or SDADD,
+		Clock => not FCK,
+		ClockEn => ADCADD or (SDADD and PCKS),
 		Reset => SDRSTACC
 	);
 
@@ -538,7 +562,7 @@ begin
 		-- the reader reads nine trailing zeros before releasing 
 		-- chip select. Whenever chip select is released, the ADC
 		-- performs another conversion.
-		elsif falling_edge(PCK) then
+		elsif falling_edge(FCK) then
 
 			-- The state progression logic. The process starts
 			-- when it sees ADCRQ xor ADCACK.
