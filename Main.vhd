@@ -105,8 +105,7 @@ entity main is
 	
 	-- Calibration Constants
 	constant default_rf_calib : natural := 6;
-	constant fck_num_feeds : natural := 8;
-	subtype fck_mask_type is std_logic_vector(fck_num_feeds-1 downto 0);
+	subtype fck_mask_type is std_logic_vector(8 downto 0);
 	constant default_fck_mask : fck_mask_type := x"10";
 end;
 
@@ -379,8 +378,7 @@ begin
 		or (SRRQ xor SRACK) or (TXRQ xor TXACK);
 	Fast_Clock : entity ring_oscillator 
 		generic map (
-			num_gates => fck_num_gates,
-			num_feeds => fck_num_feeds
+			num_gates => fck_num_gates
 		)
 		port map (
 			ENABLE => FCKEN, 
@@ -437,22 +435,17 @@ begin
 -- SRRQ and SRACK. The scheduler toggles SRRQ to start the reader. 
 -- The SRRQ and SRACK signals will now be unequal, and this inequality
 -- starts FCK, which in turn starts the PCK clock that the Software
--- Dispatcher runs on. The FCK signal will go HI. On a subsequent 
--- falling edge of FCK, PCK will also fall, and the reader detects 
--- SRRQ xor SRACK and starts running. When the reader is done, it 
--- toggles SRACK and returns to its idle state on the next rising
--- edge of PCK, which occurs just after a falling edge of FCK. Now
--- that SRACK and SRRQ are equal, FCK stops running. It remains LO and 
--- the reader stays in its idle state. When FCK starts running for 
--- another process, the reader remains in its idle state.
+-- Dispatcher runs on. The Software Dispatcher will detect the
+-- SRRQ xor SRACK and execute its Sensor Reader process. When the 
+-- reader process is done, the Software Dispatcher toggles SRACK,-- which stops FCK and PCK so that the Software Dispatcher halts.
 --
--- In states sixteen to thirty-one, the Telemetry Scheduler uses the four
--- transmit_shift bits to pick one of these sixteen states to start the
--- Telemetry Dispatcher, which is provided by the Software Dispatcher. 
--- These zhift bits are randomized by the ADC Reader acquisition process 
--- using the least significant bits of ADC samples. The dispatcher runs 
--- off the falling edge of PCK and interacts with the scheduler in the same-- way as do acquisition processes: with a request and acknowledge toggle 
--- handshake.
+-- In states sixteen to thirty-one, the Telemetry Scheduler uses the 
+-- four transmit_shift bits to pick one of these sixteen states to start 
+-- the Telemetry Dispatcher in the larger Software Dispatcher process.
+-- These shift bits are randomized by the ADC Reader using the least 
+-- significant bits of ADC samples. The Telemetry Dispatcher starts
+-- and stops using the same request and acknowledge toggle handshake
+-- used by the Sensor Reader.
 --
 -- The scheduler provides the Millisecond Clock (MCK), which runs at 
 -- 1024 Hz and is used by the Command Processor for delays.
@@ -486,7 +479,7 @@ begin
 
 -- The Sample Memory is eighteen bits wide so as to accommodate
 -- the sum of up to sixteen of fourteen-bit ADC samples. The 
--- sample memory runs off the Processor Clock (PCK).
+-- sample memory runs off the Fast Clock (FCK).
 	Sample_Memory : entity SMRAM port map (
 		Clock => not FCK,
 		ClockEn => '1',
@@ -498,6 +491,10 @@ begin
 -- The Sample Register accepts an input value from one of the 
 -- sample-generating processes and shifts left in response to 
 -- any one of the shift signals provided by those same processes.
+-- Either the ADC Reader or the Software Dispatcher must have 
+-- exclusive use of the Sample Register at any one time, and 
+-- this exclusion must last for at least one full PCK period
+-- in the case of exclusion by the Software Dispatcher.
 	Sample_Register : process (all) is
 	begin
 		if falling_edge(FCK) then
@@ -523,19 +520,19 @@ begin
 	);
 
 -- The ADC Reader is an acquisition process called by the Sensor 
--- Reader. It runs off the falling edge of PCK. It starts up when-- it sees ADCRQ xor ADCACK. The Fast Clock (FCK) also starts up
--- when ADCRQ xor ADCACK, so the Processor Clock (PCK) that drives
--- the reader will be running. When the ADCCAL flag is set, the reader
--- performs an extra-long read that initiates the ADC self-calibration.
--- This calibration will be effective only if it is performed on the 
--- first ADC read after power-up. The Software Dispatcher will
--- request calibration during its boot procedure. When ADCCAL is not 
--- set, the reader performs a fourteen-bit sample read. To prepare 
--- for these bits, the reader shifts four leading zeros into the 
--- sample data register by asserting ADCSHSD and assigning ADCBIT. 
--- The fourteen ADC bits follow, and then zero to four more zeros 
--- as directed by adc_shift. The reader asserts ACCADD and ADCSMWR 
--- to accumulate and store.
+-- Reader. It runs off the falling edge of FCK. It starts up when-- it sees ADCRQ xor ADCACK. The Fast Clock (FCK) also starts up
+-- when ADCRQ xor ADCACK, so the reader will be running. When the 
+-- ADCCAL flag is set by the Software Dispatcher, the reader
+-- performs an extra-long read that initiates the ADC self-
+-- calibration. This calibration will be effective only if it is 
+-- performed on the first ADC read after power-up. The Software 
+-- Dispatcher will request calibration during its boot procedure. 
+-- When ADCCAL is not set, the reader performs a fourteen-bit 
+-- sample read. To prepare for these bits, the reader shifts four 
+-- leading zeros into the sample data register by asserting 
+-- ADCSHSD and assigning ADCBIT. The fourteen ADC bits follow, 
+-- and then zero to four more zeros as directed by adc_shift. The 
+-- reader asserts ACCADD and ADCSMWR to accumulate and store.
 	ADC_Reader : process (all) is
 		variable state, next_state : natural range 0 to 63 := 0;
 		constant calib_end : natural := 50;
@@ -689,7 +686,10 @@ begin
 -- Interrupt Service (ISRV) or Read Data Strobe (RDS) outputs. The
 -- MCU runs of the Processor Clock (PCK), which is one quarter the 
 -- Fast Clock (FCK). Because PCK runs off the falling edges of FCK, 
--- a PCK rising edge will occur just after an FCK falling edge.
+-- a PCK rising edge will occur just after an FCK falling edge. When
+-- the dispatcher needs to control a process running off FCK, we use
+-- the PCK Strobe (PCKS) signal to gate the signal produced by the
+-- dispatcher so as to assert the signal for only one period of FCK.
 	Software_Dispatcher : entity RMC5_MCU
 		generic map (
 			addr_len => mcu_addr_len,
