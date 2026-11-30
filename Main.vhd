@@ -704,7 +704,9 @@ begin
 	Software_Dispatcher : entity RMC5_MCU
 		generic map (
 			addr_len => mcu_addr_len,
-			sp_len => mcu_sp_len
+			sp_len => mcu_sp_len,
+			start_pc => 0,
+			interrupt_pc => 1
 		)
 		port map (
 			prog_cntr => prog_cntr,
@@ -921,7 +923,7 @@ begin
 							-- read-write register. We use bit zero to set the 
 							-- Command Memory Full flag, which indicates to the
 							-- Command Processor that it must abandon command 
-							-- reception.
+							-- reception. Offset mmu_cmp.
 							if (mcu_addr(2) = '1') then
 								CMF <= (mcu_data_out(0) = '1');
 							end if;

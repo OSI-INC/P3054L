@@ -103,9 +103,9 @@ jp z,int_cmrst
 ; The CMWR bit is set. Check if our buffer is full. If so, 
 ; set the Command Memory Full (CMF) bit. 
 
-ld A,(16)
-sub A,(cmd_cnt)
-jp nz,int_write
+ld A,(cmd_cnt)
+sub A,(16)
+jp c,int_write
 ld A,(0x01)
 ld (mmu_cmp),A
 jp int_done
@@ -126,8 +126,8 @@ ld (cmd_cnt),A
 jp int_done
 
 ; Load the status register and check the CMRST bit. If 
-; set, clear Command Memory Full and restore the command
-; memory pointer to zero.
+; set, clear Command Memory Full and restore the set
+; the byte counter to zero.
 
 int_cmrst:
 pop A
@@ -215,10 +215,6 @@ ld (mmu_dack),A
 
 ld A,(0x00)
 ld (mmu_led),A
-
-; Enable interrupts.
-
-clri
 
 ; Main Loop.
 
@@ -333,6 +329,8 @@ ld (mmu_fck),A
 ; Acknowledge the command processing request.
 
 cmd_done:
+ld A,(0)
+ld (cmd_cnt),A
 ld A,(0x02)
 ld (mmu_dack),A
 
