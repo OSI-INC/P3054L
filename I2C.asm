@@ -4,10 +4,12 @@
 ; The library provides two public transactions i2c_rd and
 ; i2c_wr. These preserve A, F, reg_C, reg_H, and reg_L. 
 ; They advance IX by the number of bytes read or written. 
-; The routines are non-reentrant. They assume that 
-; addresses 0x000 to 0x0FF supply constants. The two 
-; routines use C for the number of bytes read or written, 
-; where C=0 means 256 bytes.
+; The routines are non-reentrant. They rely upon 
+; addresses 0x000 to 0x0FF to supply constants. The 
+; public routines use C for the number of bytes read or 
+; written. If we use C=0, 256 bytes will be read or written
+; and IX will cycle through the entire RMC5 RAM space at 
+; least once.
 
 ; START or repeated START.
 i2c_start:
@@ -68,8 +70,8 @@ and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
 
-; One bit in ten CK cycles, including the CALL (1 CK) and
-; RET (3 CK). We must enter this routine with SCL low and 
+; One bit in ten CK cycles, including the call (1 CK) and
+; ret (3 CK). We must enter this routine with SCL low and 
 ; SDA already established. We hold SDA until the falling
 ; edge of SCL, rotate A, and establish the next bit before 
 ; returning. By this means, we will establish an SDA setup 
@@ -92,7 +94,12 @@ ret
 
 ; Transmit A, MSB first, then accept slave ACK, although we
 ; do not check that we receive a slave ACK. We must establish 
-; the first bit before entering the bit routine.
+; the first bit before entering the bit routine. It would
+; be easier to understand this code if we have the setup of
+; each bit contained in the i2c_tx_bit routine itself, but 
+; we are using the four CK cycles of ret and call as part 
+; of our timing. We set up a pipeline that uses i2c_tx_bit
+; to transmit eight bits and get ready for the NACK.
 i2c_tx_byte:
 ld (mmu_i2cA0),A
 and A,(0xFF)

@@ -78,6 +78,8 @@
 -- RMC5 index pointer implementation. Use ICK to clock the 
 -- instruction memory with a rising edge 50 ns after the rising
 -- edge of PCK. This allows more time for decoding instructions,-- which in turn allows us to boost PCK from 2.5 MHz to 5.0 MHz.
+-- Re-work I2C routines to run at higher speed, which includes
+-- figuring out how to deal with the 600-ns rise time of SDA.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -110,7 +112,7 @@ entity main is
 	-- Calibration Constants
 	constant default_rf_calib : natural := 6;
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
-	constant default_fck_mask : fck_mask_type := x"80";
+	constant default_fck_mask : fck_mask_type := x"10";
 end;
 
 architecture behavior of main is
@@ -146,7 +148,7 @@ architecture behavior of main is
 	signal FCKEN : boolean := false; 
 	attribute syn_keep of FCKEN : signal is true;
 	attribute nomerge of FCKEN : signal is ""; 
-	constant fck_num_gates : natural := 26;
+	constant fck_num_gates : natural := 24;
 	signal fck_mask : fck_mask_type := default_fck_mask;
 	attribute syn_keep of fck_mask : signal is true;
 	attribute nomerge of fck_mask : signal is ""; 
@@ -198,7 +200,7 @@ architecture behavior of main is
 	constant mmu_ctrl_top  : natural := 16#02FF#;
 	constant mmu_ram_bot   : natural := 16#0300#;
 	constant mmu_ram_top   : natural := 16#03FF#;
-	constant mmu_ram_len   : positive := 5; -- Process RAM Address Length
+	constant mmu_ram_len   : positive := 5;
 	
 -- Our assignment of addresses to control registers is designed
 -- to simplify the selection of registers by the Memory Management
@@ -1473,9 +1475,9 @@ begin
 -- dedicated test point, TP.
 	Test_Points : process (all) is
 	begin
-		TP <= SCL;
+		TP <= to_std_logic(FCKEN);
 		LED <= MCULED;
-		MSR <= SDA;
+		MSR <= MCUMSR;
 		DC <= MCUDC;
 	end process;
 end behavior;
