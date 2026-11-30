@@ -80,6 +80,71 @@ push F
 push A
 push IX
 
+; Read the status register and push it onto the stack. 
+
+ld A,(mmu_sr)
+push A
+
+; Acknowledge the interrupt. This clears IRQ but we will
+; keep running because FCK runs off IRQ or ISRV.
+
+ld A,(0x80)
+ld (mmu_dack),A
+
+; Pop the status register and check the Command Memory Write 
+; (CMWR). If not set, go on to check the reset bit.
+
+int_cmwr:
+pop A
+push A
+and A,(0x04)
+jp z,int_cmrst
+
+; The CMWR bit is set. Check if our buffer is full. If so, 
+; set the Command Memory Full (CMF) bit. 
+
+ld A,(16)
+sub A,(cmd_cnt)
+jp nz,int_write
+ld A,(0x01)
+ld (mmu_cmp),A
+jp int_done
+
+; The CMWR bit is set and our buffer is not full. Read a byte
+; from the commmand memory portal and store in our buffer.
+
+int_write:
+ld A,(cmd_buff_ptr)
+add A,(cmd_cnt)
+push A
+pop IX
+ld A,(mmu_cmp)
+ld (IX),A
+ld A,(cmd_cnt)
+add A,(1)
+ld (cmd_cnt),A
+jp int_done
+
+; Load the status register and check the CMRST bit. If 
+; set, clear Command Memory Full and restore the command
+; memory pointer to zero.
+
+int_cmrst:
+pop A
+push A
+and A,(0x08)
+jp z,int_done
+ld A,(0)
+ld (mmu_cmp),A
+ld (cmd_cnt),A
+
+int_done:
+
+; Pop the status register to restore the stack.
+
+pop A
+
+; Restore registers and return from interrupt.
 
 pop IX
 pop A
@@ -94,6 +159,11 @@ main:
 
 ld A,(0x04)
 ld (mmu_led),A
+
+; Clear the command buffer pointer.
+
+ld A,(0)
+ld (cmd_cnt),A
 
 ; Acquire from all four ADCs so as to calibrate them.
 
@@ -146,6 +216,9 @@ ld (mmu_dack),A
 ld A,(0x00)
 ld (mmu_led),A
 
+; Enable interrupts.
+
+clri
 
 ; Main Loop.
 
@@ -223,31 +296,38 @@ ld A,(mmu_drq)
 and A,(0x02)
 jp z,main_done
 
+; Load IX with a pointer to the first byte in 
+; the command memory. 
+
+ld A,(cmd_buff_ptr)
+push A
+pop IX
+
 ; Check the high byte of the target identifier.
 
-ld (mmu_cmp),A
-ld A,(mmu_cmp)
+ld A,(IX)
+inc IX
 sub A,(0xAA)
 jp nz,cmd_done
 
 ; Check the low byte of the target identifier.
 
-ld (mmu_cmp),A
-ld A,(mmu_cmp)
+ld A,(IX)
+inc IX
 sub A,(0x55)
 jp nz,cmd_done
 
 ; Check for instruction 65, Set Fast Clock Mask.
 
-ld (mmu_cmp),A
-ld A,(mmu_cmp)
+ld A,(IX)
+inc IX
 sub A,(65)
 jp nz,cmd_done
 
 ; Read the instruction parameter and set the mask.
 
-ld (mmu_cmp),A
-ld A,(mmu_cmp)
+ld A,(IX)
+inc IX
 ld (mmu_fck),A
 
 ; Acknowledge the command processing request.

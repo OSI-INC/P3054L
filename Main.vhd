@@ -782,10 +782,10 @@ begin
 			-- peripheral logic and memories. The bit assignments are
 			-- consistent with the P3054P firmware. Canonical address mmu_sr.
 			when "10" =>
-				mcu_data_in(1) <= MCK; -- Millisecond Clock 1024 Hz.
-				mcu_data_in(2) <= RCK; -- Reference Clock 32.768 kHz.
-				mcu_data_in(3) <= to_std_logic(CMWR); -- Command Memory Write
-				mcu_data_in(4) <= to_std_logic(CMRST); -- Command Memory Reset
+				mcu_data_in(0) <= MCK; -- Millisecond Clock 1024 Hz.
+				mcu_data_in(1) <= RCK; -- Reference Clock 32.768 kHz.
+				mcu_data_in(2) <= to_std_logic(CMWR); -- Command Memory Write
+				mcu_data_in(3) <= to_std_logic(CMRST); -- Command Memory Reset
 				
 			-- The I2C input shift register. This byte is filled by the
 			-- SDA bits being shifted into it during I2C read access.
