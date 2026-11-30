@@ -1,4 +1,4 @@
-; I2C library for RMC5, CK = 5 MHz, SCL = 500 kHz.
+; I2C library for RMC5, CK = 5 MHz, TX SCL = 500 kHz.
 ; ------------------------------------------------
 ;
 ; The library provides two public transactions i2c_rd and
@@ -68,8 +68,36 @@ and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
 
-; Transmit A, MSB first, then accept slave ACK.
+; One bit in ten CK cycles, including the CALL (1 CK) and
+; RET (3 CK). We must enter this routine with SCL low and 
+; SDA already established. We hold SDA until the falling
+; edge of SCL, rotate A, and establish the next bit before 
+; returning. By this means, we will establish an SDA setup 
+; of 5 CK (1.0 us), which is sufficient to allow SDA to
+; rise up past the logic threshold on the target device
+; despite the 600-ns rise time on SDA that is provided by
+; the weak internal pull-up resistor on our logic chip.
+; The eighth call to this routine prepares an unused bit
+; for transmission, but we will call i2c_nack immediately
+; after and this will release SDA for the slave ACK while 
+; SCL remains low.
+i2c_tx_bit:
+ld (mmu_i2cA1),A
+and A,(0xFF)
+and A,(0xFF)
+ld (mmu_i2cA0),A
+rl A
+ld (mmu_i2cA0),A
+ret
+
+; Transmit A, MSB first, then accept slave ACK, although we
+; do not check that we receive a slave ACK. We must establish 
+; the first bit before entering the bit routine.
 i2c_tx_byte:
+ld (mmu_i2cA0),A
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 call i2c_tx_bit
 call i2c_tx_bit
 call i2c_tx_bit
@@ -80,21 +108,15 @@ call i2c_tx_bit
 call i2c_tx_bit
 jp i2c_nack
 
-; One bit in ten cycles including CALL and RET (three cycles).
-i2c_tx_bit:
-ld (mmu_i2cA0),A
-ld (mmu_i2cA1),A
-and A,(0xFF)
-and A,(0xFF)
-ld (mmu_i2cA0),A
-rl A
-ret
-
-; Receive eight bits into A. Ten cycles per bit.
+; Receive eight bits into A. Twelve cycles per bit. Allow nine 
+; low cycles between samples, because the slave must establish 
+; SDA and the weak pull-up must settle. 
 i2c_rx_byte:
 ld A,(8)
 i2c_rx_bit:
 ld (mmu_i2cZ0),A
+and A,(0xFF)
+and A,(0xFF)
 and A,(0xFF)
 and A,(0xFF)
 and A,(0xFF)
