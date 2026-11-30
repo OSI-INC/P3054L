@@ -41,7 +41,7 @@
 -- V2.6 [26-NOV-26] Add Sensor Reader that uses I2C Master to read
 -- out thermometer, readout and transmission working. Code size jumps
 -- from 378 to 495 LUTs. Decide to abandon LUT-based I2C Master and
--- Sensor Reader and instead try using the RCM5.
+-- Sensor Reader and instead try using the RMC5.
 
 -- V2.7 [27-NOV-26] Add RMC5 processor, MMU, and implement program
 -- that toggles TP. Working, size is 620 LUTs.
@@ -71,11 +71,12 @@
 -- V2.10 [28-NOV-26] Add configuration of TMP117 using RMC5
 -- I2C routine, working. Move ADC Reader, Sample Memory, Sample
 -- Data Register, and Sample Accumulator back over to FCK and
--- use new PCK Strobe (PCKS) signal to pick out one in four FCK-- periods so that signals generated on PCK by the Software 
+-- use new PCK Strobe (PCKS) signal to pick out one FCK period
+-- per PCK period so that signals generated on PCK by the Software 
 -- Dispatcher when they are applied to these faster machines.
 -- Move process RAM up to 0x300 so we can work with the new
--- RCM5 index pointer implementation. Use ICK to clock the 
--- instruction memory with a falling edge 50 ns after the rising
+-- RMC5 index pointer implementation. Use ICK to clock the 
+-- instruction memory with a rising edge 50 ns after the rising
 -- edge of PCK. This allows more time for decoding instructions,-- which in turn allows us to boost PCK from 2.5 MHz to 5.0 MHz.
 
 library ieee;
@@ -392,8 +393,10 @@ begin
 			CK => FCK
 		);
 		
--- The Clock Divider produces the Transmit Clock (TCK) for the-- Message Transmitter, always 5 MHz, and the Processor Clock 
--- (PCK) for the Software Dispatcher, which we currently have-- set to 5 MHz also, PCK Strobe (PCKS) to isolate one FCK 
+-- The Clock Divider produces the Transmit Clock (TCK) for the
+-- Message Transmitter, always 5 MHz, and the Processor Clock 
+-- (PCK) for the Software Dispatcher, which we currently have
+-- set to 5 MHz also, PCK Strobe (PCKS) to isolate one FCK 
 -- period in each PCK period. We also have Instruction Clock
 -- (ICK) for the Software Dispatcher's ROM.
 	Clock_Divider : process (all) is
@@ -413,7 +416,7 @@ begin
 			when 2 =>
 				TCK <= '1';
 				PCK <= '1';
-				PCKS <= '0';
+				PCKS <= '1';
 			when 3 =>
 				TCK <= '0';
 				PCK <= '0';
@@ -660,7 +663,7 @@ begin
 
 -- Software Dispatcher Instruction Memory. This read-only memory
 -- holds the dispatcher's program. The instructions are not
--- bytes, but rather a concatination of a five-bit opcode and an
+-- bytes, but rather a concatenation of a five-bit opcode and an
 -- address. With a ten-bit address, the instructions are 15 bits
 -- wide. The current implementation uses nine of the ten program-- counter bits to address a 512-location instruction memory. The
 -- instruction memory must run on a clock edge following the rising-- edge of PCK.
@@ -686,13 +689,13 @@ begin
 		);
 	
 -- The Software Dispatcher is a microcontroller that performs several
--- tasks in response to flags set by the Telemetry Manger, Command
+-- tasks in response to flags set by the Telemetry Scheduler, Command
 -- Receiver, and Power-Up processes. We instantiate an RMC5
 -- microcontroller, but we don't use all its port signals, and
 -- so obtain some reduction in its size. We do not drive its Interrupt
 -- Request (IRQ) or Clock Enable (CKEN) inputs. We do not use its 
 -- Interrupt Service (ISRV) or Read Data Strobe (RDS) outputs. The
--- MCU runs of the Processor Clock (PCK). Because PCK runs off the 
+-- MCU runs off the Processor Clock (PCK). Because PCK runs off the 
 -- falling edges of FCK, a PCK rising edge will occur just after a
 -- FCK falling edge. When the dispatcher needs to control a process 
 -- running off FCK, we use the PCK Strobe (PCKS) signal to gate the 
@@ -722,7 +725,7 @@ begin
 
 	begin
 		-- These signals develop after the CPU asserts a new address. 
-		-- They will be ready before the falling edge of the CK.
+		-- They will be ready before the next rising edge of PCK.
 		full_addr := to_integer(unsigned(mcu_addr));
 		
 		-- By default, don't write to RAM.
@@ -1332,7 +1335,7 @@ begin
 	end process;
 
 -- The Command Memory First-In First-Out (FIFO) Buffer. We clock bytes into the buffer
--- on the rising edge of RCK and out of the buffer on the falling edge. Writes are 
+-- on the rising edge of RCK and out of the buffer on the falling edge of PCK. Writes are 
 -- enabled by CMWR and reads are enabled by CMRD. We use separate edges because this is,
 -- in experience, safer when operating EBR buffers. We use the falling edge for reading
 -- because doing so simplifies the Command Processor: if we assert CMRD in one processor
