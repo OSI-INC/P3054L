@@ -45,6 +45,9 @@ const reg_H     0x0304
 const reg_L     0x0305
 const scr_0     0x0306
 const scr_1     0x0307
+const cmd_cnt   0x0308
+const cmd_buff  0x0310
+
 
 ; Pointers to RAM. These are offsets from the base of
 ; the RAM space. When loaded into IX the RMC5 will add
@@ -56,17 +59,31 @@ const scr_1     0x0307
 ; push A, pop IX and we have the eight-bit offset 
 ; pointer in IX ready for ld A,(IX) and ld (IX),A.
 
-const scr_0_ptr   0x06
-const scr_1_ptr   0x07
+const scr_0_ptr      0x06
+const scr_1_ptr      0x07
+const cmd_buff_ptr   0x10
 
 ; Boot and Interrupt Vectors.
 
 jp main
-jp main
+jp interrupt
 
 ; Include Files.
 
 include "I2C.asm"
+
+; The interrupt routine.
+
+interrupt:
+
+push F
+push A
+push IX
+
+pop IX
+pop A
+pop F
+rti
 
 ; Main Program.
 

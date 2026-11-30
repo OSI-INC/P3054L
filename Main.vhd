@@ -68,7 +68,7 @@
 -- completion. Size 633 LUTs. Maximum PCK is 8.3 MHz at 
 -- VCC = 1.14 V. We are running PCK at 2.5 MHz.
 
--- V2.10 [28-NOV-26] Add configuration of TMP117 using RMC5
+-- V2.10 [30-NOV-26] Add configuration of TMP117 using RMC5
 -- I2C routine, working. Move ADC Reader, Sample Memory, Sample
 -- Data Register, and Sample Accumulator back over to FCK and
 -- use new PCK Strobe (PCKS) signal to pick out one FCK period
@@ -80,6 +80,8 @@
 -- edge of PCK. This allows more time for decoding instructions,-- which in turn allows us to boost PCK from 2.5 MHz to 5.0 MHz.
 -- Re-work I2C routines to run at higher speed, which includes
 -- figuring out how to deal with the 600-ns rise time of SDA.
+
+-- V2.11 [30-NOV-26] Move command memory into MCU RAM.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -284,7 +286,9 @@ architecture behavior of main is
 		TDACK, -- Telemetry Dispatcher Acknowledge
 		SRRQ, -- Sensor Reader Request
 		SRACK, -- Sensor Reader Acknowledge
-		SDSHSD -- Software Dispatcher Shift Sample Data
+		SDSHSD, -- Software Dispatcher Shift Sample Data
+		IRQ, -- Interrupt Request
+		IRQRST -- Interrupt Request Reset
 		: boolean := false;
 	signal SDWRSM, -- Software Dispatcher Write to Sample Memory
 		SDBIT, -- Software Dispatcher Bit for Sample Data
@@ -323,13 +327,10 @@ architecture behavior of main is
 	subtype cmd_data_type is std_logic_vector(7 downto 0);
 	signal cmd_in : cmd_data_type; -- Command Memory Data In
 	signal cmd_out : cmd_data_type; -- Command Memory Data Out
-	signal CME, -- Command Memory Empty
+	signal CMRST, -- Command Memory Reset
 		CMF, -- Command Memory Full
-		CMRST, -- Command Memory Reset
 		CMWR,  -- Command Memory Write
-		CMRD -- Command Memory Read
-		: std_logic; 
-	signal CMDRQ, -- Command Processor Request 
+		CMDRQ, -- Command Processor Request 
 		CMDACK, -- Command Processor Acknowledge
 		CMDRCV -- Command Processor Receiving
 		: boolean := false;
@@ -716,7 +717,7 @@ begin
 			mcu_data_in => mcu_data_in,
 			mcu_addr => mcu_addr,
 			WDS => WDS,
-			IRQ => false,
+			IRQ => IRQ,
 			RESET => RESET,
 			CK => PCK,
 			CKEN => true
@@ -756,11 +757,10 @@ begin
 			case mcu_addr(1 downto 0) is
 			
 			-- Our command memory portal. We read from this location to 
-			-- obtain the output of the command memory. To increment the 
-			-- command memory address and get the next byte we write to the
-			-- same register. We use canonical offset mmu_cmp.
+			-- obtain the latest byte from the Command Processor. We use 
+			-- canonical offset mmu_cmp.
 			when "00" =>
-				mcu_data_in <= cmd_out;
+				mcu_data_in <= cmd_in;
 				
 			-- The dispatch request bit register. Here we have bits that
 			-- show the Software Dispatcher what tasks have been requested
@@ -785,9 +785,10 @@ begin
 			-- peripheral logic and memories. The bit assignments are
 			-- consistent with the P3054P firmware. Canonical address mmu_sr.
 			when "10" =>
-				mcu_data_in(2) <= MCK; -- Millisecond Clock 1024 Hz.
-				mcu_data_in(6) <= CME; -- Command Memory Empty
-				mcu_data_in(7) <= RCK; -- Reference Clock 32.768 kHz.
+				mcu_data_in(1) <= MCK; -- Millisecond Clock 1024 Hz.
+				mcu_data_in(2) <= RCK; -- Reference Clock 32.768 kHz.
+				mcu_data_in(3) <= to_std_logic(CMWR); -- Command Memory Write
+				mcu_data_in(4) <= to_std_logic(CMRST); -- Command Memory Reset
 				
 			-- The I2C input shift register. This byte is filled by the
 			-- SDA bits being shifted into it during I2C read access.
@@ -824,7 +825,6 @@ begin
 			SDSHSD <= false;
 			SDADD <= '0';
 			SDBIT <= '0';
-			CMRD <= '0';
 			adc_shift <= 4;
 			SDA <= 'Z';
 			SCL <= '1';
@@ -834,13 +834,15 @@ begin
 			MCULED <= '0';
 			MCUMSR <= '0';
 			MCUDC <= '0';
+			IRQRST <= false;
+			CMF <= false;
 		elsif rising_edge(PCK) then
 			REBOOT <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
 			SDSHSD <= false;
 			SDADD <= '0';
-			CMRD <= '0';
+			IRQRST <= false;
 			if (full_addr >= mmu_ctrl_bot) and (full_addr <= mmu_ctrl_top) then
 			
 				-- We are concerned here only with write-only registers, so we make our
@@ -905,6 +907,7 @@ begin
 								if (mcu_data_out(5) = '1') then
 									TXRQ <= not TXRQ;
 								end if;
+								IRQRST <= mcu_data_out(7) = '1';
 							end if;
 							
 							-- The sample accumulator control register. Canonical
@@ -918,12 +921,12 @@ begin
 							end if;
 							
 							-- The command memory portal, the write-only side of a
-							-- read-write register. A write to this address causes
-							-- the command memory to produce another byte at its 
-							-- output, which can be read from the same location. 
-							-- Canonical offset mmu_cmp.
+							-- read-write register. We use bit zero to set the 
+							-- Command Memory Full flag, which indicates to the
+							-- Command Processor that it must abandon command 
+							-- reception.
 							if (mcu_addr(2) = '1') then
-								CMRD <= '1';
+								CMF <= (mcu_data_out(0) = '1');
 							end if;
 							
 							-- The sample memory address register. Selects one of
@@ -1337,34 +1340,15 @@ begin
 		CRCERR <= (crc /= x"0000");
 	end process;
 
--- The Command Memory First-In First-Out (FIFO) Buffer. We clock bytes into the buffer
--- on the rising edge of RCK and out of the buffer on the falling edge of PCK. Writes are 
--- enabled by CMWR and reads are enabled by CMRD. We use separate edges because this is,
--- in experience, safer when operating EBR buffers. We use the falling edge for reading
--- because doing so simplifies the Command Processor: if we assert CMRD in one processor
--- state, the byte read will be available for testing in the next state. We configure
--- the FIFO so that its AlmostEmpty flag is asserted when there are two or fewer bytes
--- left in the buffer. Thus, when we have no more instruction bytes left, and only the
--- two CRC bytes, the Command Memory Empty (CME) flag will be asserted by AlmostEmpty
--- and we will stop processing the command. The Full flag is asserted when the buffer
--- is a few bytes from full, so Command Memory Full (CMF) indicates an overflow and
--- is cause for aborting processing.
-	Command_Memory : entity CMDMEM port map (
-		Reset => CMRST, 
-		RPReset => '0',
-		WrClock => RCK,
-		WrEn => CMWR,
-		Data => cmd_in,
-		RdClock => not PCK,
-		RdEn => CMRD,
-		AlmostEmpty => CME,
-		Full => CMF,
-		Q => cmd_out);
-	
 -- The Command Processor detects Inititiate Command (ICMD) and activates the Byte Receiver. 
--- It stores command bytes in the Command Memory until it detects Terminate Command (TCMD). If
--- the Error Check reports no error, the processor proceeds to read the instructions of the
--- command out of the command memory and execute them. 
+-- It stores command bytes in the Command Memory until it detects Terminate Command (TCMD). 
+-- The processor stores command bytes by calling upon the Software Dispatcher using its
+-- Interrupt Request (IRQ). The dispatcher will immediately read the available byte and 
+-- store the byte in its own internal memory. If, when TCMD is received, the checksum is
+-- correct, the processor proceeds calls upon the Software Dispatcher to interpret and
+-- execute the command using a toggle handshake CMDRQ and CMDACK. When the dispatcher is
+-- done interpreting, it toggles CMDACK and the processor will return to its idle state,
+-- ready for the next commmand to arrive.
 	Command_Processor : process (all) is
 		
 		-- General-purpose state names for the Command Processor
@@ -1379,19 +1363,31 @@ begin
 		variable state, next_state : natural range 0 to 5;
 		
 	begin
+		-- Interrupt request. The IRQ signal is set by the Command Processor when
+		-- we have Command Write (CMWR). It is cleared by the Software Dispatcher
+		-- using IRQRST. 
+		if IRQRST then
+			IRQ <= false;
+		elsif falling_edge(RCK) then
+			if CMWR or CMRST then
+				IRQ <= true;
+			end if;
+		end if;
+	
 		-- Reset to the idle state on global RESET.
 		if (RESET = '1') then
 			state := idle_s;
-			CMRST <= '1';
 			CMDRQ <= false;
+			CMWR <= false;
+			CMRST <= false;
 			
 		-- The Command Processor state machine runs off RCK, which allows 
 		-- it to work with the Byte Receiver.
 		elsif rising_edge(RCK) then
 			next_state := idle_s;
-			CMRST <= '0';
 			RBI <= false;
-			CMWR <= '0';
+			CMWR <= false;
+			CMRST <= false;
 		
 			-- Idle State.
 			if (state = idle_s) then
@@ -1400,7 +1396,6 @@ begin
 				else 
 					next_state := idle_s;
 				end if;
-				CMRST <= '1';
 			end if;
 			
 			-- Receive a command byte. We assert RBI and wait for RBD. If we see 
@@ -1420,17 +1415,25 @@ begin
 			end if;
 			
 			-- Store the new command byte in the command memory. We assert 
-			-- Command Memory Write (CMWR) for one clock cycle.
+			-- Command Memory Write (CMWR) for one clock cycle. On the 
+			-- next falling edge of RCK, CMWR will cause IRQ to be set. The
+			-- dispatcher will see CMWR and read cmd_in long before the 
+			-- next command bits are received.
 			if (state = store_cmd_s) then 
 				next_state := check_full_s;
-				CMWR <= '1';
+				CMWR <= true;
 			end if;
 			
-			-- Check if the Command Memory is full. If so, abort. Otherwise, we 
-			-- wait for RBD to be unasserted before receiving the next command 
-			-- byte.
+			-- If the command memory is full, abandon this command, otheriwse
+			-- wait for Receive Byte Done (RBD) to be unasserted before going
+			-- on to wait for the next incoming byte. The Command Memory 
+			-- Full (CMF) flag is set by the Software Dispatcher when it 
+			-- responds to a CMWR interrupt. When we abandon our command, we 
+			-- assert CMRST so that the Software Dispatcher will clear the CMF 
+			-- flag.
 			if (state = check_full_s) then
-				if (CMF = '1') then
+				if CMF then
+					CMRST <= true;
 					next_state := idle_s;
 				elsif not RBD then
 					next_state := receive_cmd_s;
@@ -1439,12 +1442,12 @@ begin
 				end if;
 			end if;		
 			
-			-- There are two possible sources of error: a failure in the cyclic 
-			-- redundancy check (CRCERR) or an empty command memory (CME). If 
-			-- either of these are asserted, we go back to idle and discard the 
-			-- command.
+			-- If the cyclic redundancy check fails, we abandon this command and 
+			-- assert CMRST to generate a Software Dispatcher interrupt that will
+			-- cause it to abandon and reset its command receiver.
 			if (state = check_cmd_s) then
-				if CRCERR or (CME = '1') then 
+				if CRCERR then 
+					CMRST <= true;
 					next_state := idle_s;
 				else 
 					next_state := complete_s;
@@ -1452,8 +1455,11 @@ begin
 				end if;
 			end if;
 
-			-- We have a completed command in memory, waiting for the CPU to read it out.
-			-- The command processor will ignore any further command transmission.
+			-- We have a completed command in Software Dispatcher memory. We wait
+			-- until the dispatcher has interpreted and executed the command 
+			-- before returning to our rest state. We do not have to assert
+			-- CMRST when we return to the idle state because the dispatcher will
+			-- return to its idle state under its own volition.
 			if (state = complete_s) then
 				if (CMDRQ xor CMDACK) then
 					next_state := complete_s;
