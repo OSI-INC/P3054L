@@ -1,19 +1,23 @@
-; I2C library for RMC5, CK = 2.5 MHz.
-; -----------------------------------
+; I2C library for RMC5, CK = 5 MHz, SCL = 500 kHz.
+; ------------------------------------------------
 ;
 ; The library provides two public transactions i2c_rd and
-; i2c_wr. These preserve A, F, reg_C, reg_E, reg_H, and 
-; reg_L. They advance IX by the number of bytes read or 
-; written. The routines are non-reentrant. They assume
-; that addresses 0x000 to 0x0FF supply constants. The
-; two routines use C for the number of bytes read or 
-; written, where C=0 means 256 bytes.
+; i2c_wr. These preserve A, F, reg_C, reg_H, and reg_L. 
+; They advance IX by the number of bytes read or written. 
+; The routines are non-reentrant. They assume that 
+; addresses 0x000 to 0x0FF supply constants. The two 
+; routines use C for the number of bytes read or written, 
+; where C=0 means 256 bytes.
 
 ; START or repeated START.
 i2c_start:
 ld (mmu_i2cZ1),A
 and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2c01),A
+and A,(0xFF)
+and A,(0xFF)
 and A,(0xFF)
 ld (mmu_i2c00),A
 ret
@@ -24,7 +28,12 @@ ld (mmu_i2c00),A
 and A,(0xFF)
 and A,(0xFF)
 and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2c01),A
+and A,(0xFF)
+and A,(0xFF)
 and A,(0xFF)
 ld (mmu_i2cZ1),A
 ret
@@ -35,7 +44,11 @@ ld (mmu_i2cZ0),A
 and A,(0xFF)
 and A,(0xFF)
 and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2cZ1),A
+and A,(0xFF)
 and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
@@ -46,38 +59,47 @@ ld (mmu_i2c00),A
 and A,(0xFF)
 and A,(0xFF)
 and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2c01),A
+and A,(0xFF)
 and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
 
 ; Transmit A, MSB first, then accept slave ACK.
 i2c_tx_byte:
-push A
-ld A,(8)
-ld (reg_E),A
-pop A
+call i2c_tx_bit
+call i2c_tx_bit
+call i2c_tx_bit
+call i2c_tx_bit
+call i2c_tx_bit
+call i2c_tx_bit
+call i2c_tx_bit
+call i2c_tx_bit
+jp i2c_nack
+
+; One bit in ten cycles including CALL and RET (three cycles).
 i2c_tx_bit:
 ld (mmu_i2cA0),A
 ld (mmu_i2cA1),A
 and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2cA0),A
 rl A
-push A
-ld A,(reg_E)
-sub A,(1)
-ld (reg_E),A
-pop A
-jp nz,i2c_tx_bit
-jp i2c_nack
+ret
 
-; Receive eight bits into A.
+; Receive eight bits into A. Ten cycles per bit.
 i2c_rx_byte:
 ld A,(8)
 i2c_rx_bit:
 ld (mmu_i2cZ0),A
 and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2cZ1),A
+and A,(0xFF)
 and A,(0xFF)
 ld (mmu_i2cZ0),A
 sub A,(1)
@@ -101,8 +123,6 @@ push F
 push A
 ld A,(reg_C)
 push A
-ld A,(reg_E)
-push A
 call i2c_select
 i2c_wr_loop:
 ld A,(IX)
@@ -119,8 +139,6 @@ i2c_rd:
 push F
 push A
 ld A,(reg_C)
-push A
-ld A,(reg_E)
 push A
 call i2c_select
 call i2c_start
@@ -145,8 +163,6 @@ call i2c_nack
 ; Shared transaction completion.
 i2c_finish:
 call i2c_stop
-pop A
-ld (reg_E),A
 pop A
 ld (reg_C),A
 pop A
