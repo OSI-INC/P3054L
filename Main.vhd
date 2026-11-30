@@ -658,9 +658,10 @@ begin
 -- holds the dispatcher's program. The instructions are not
 -- bytes, but rather a concatination of a five-bit opcode and an
 -- address. With a ten-bit address, the instructions are 15 bits
--- wide and the instruction memory is 1024 instructions deep.
--- The instruction memory must run on the falling edge of the
--- microcontroller clock.
+-- wide. The current implementation uses nine of the ten program-- counter bits to address a 512-location instruction memory. The
+-- instruction memory must run on the falling edge of PCK, or  
+-- some other edge before the next rising edge of the microcontroller 
+-- clock.
 	Dispatcher_ROM : entity ROM
 		port map (
 			Address => prog_cntr(mcu_addr_len-2 downto 0),
@@ -737,6 +738,10 @@ begin
 		when mmu_const_bot to mmu_const_top =>
 			mcu_data_in <= mcu_addr(7 downto 0);
 			
+		-- This block of the address space is free for future use.
+		when mmu_free_bot to mmu_free_top =>
+			null;
+			
 		-- Read-Only Registers. We have four of these. Their addresses
 		-- overlap with write-only registers, but not with one another.
 		when mmu_ctrl_bot to mmu_ctrl_top =>
@@ -784,12 +789,8 @@ begin
 				
 			end case;
 		
-		-- This block of the address space is free for future use.
-		when mmu_free_bot to mmu_free_top =>
-			null;
-			
 		-- The process RAM space is the top 256 bytes at the top of the
-		-- process address space, where we can use the RCM5 index pointer.
+		-- process address space, where we can use the RMC5 index pointer.
 		-- On write cycles we perform a synchronous write on the rising 
 		-- edge of PCK with Write Data Strobe (WDS).
 		when mmu_ram_bot to mmu_ram_top =>
