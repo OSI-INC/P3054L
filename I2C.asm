@@ -1,47 +1,53 @@
-; I2C library for RMC5, PCK = 2.5 MHz.
-; Public transactions preserve A, F, reg_C, reg_E, reg_H, reg_L.
-; IX advances by the number of bytes. C=0 means 256 bytes.
-; Non-reentrant. Identity ROM supplies constants.
+; I2C library for RMC5, CK = 2.5 MHz.
+; -----------------------------------
+;
+; The library provides two public transactions i2c_rd and
+; i2c_wr. These preserve A, F, reg_C, reg_E, reg_H, and 
+; reg_L. They advance IX by the number of bytes read or 
+; written. The routines are non-reentrant. They assume
+; that addresses 0x000 to 0x0FF supply constants. The
+; two routines use C for the number of bytes read or 
+; written, where C=0 means 256 bytes.
 
 ; START or repeated START.
 i2c_start:
 ld (mmu_i2cZ1),A
-nop
+and A,(0xFF)
 ld (mmu_i2c01),A
-nop
+and A,(0xFF)
 ld (mmu_i2c00),A
 ret
 
 ; STOP. Enter with SCL low.
 i2c_stop:
 ld (mmu_i2c00),A
-nop
-nop
-nop
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2c01),A
-nop
+and A,(0xFF)
 ld (mmu_i2cZ1),A
 ret
 
-; Slave ACK (unchecked) or master NACK.
+; Slave ACK or master NACK. We do not check ACK.
 i2c_nack:
 ld (mmu_i2cZ0),A
-nop
-nop
-nop
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2cZ1),A
-nop
+and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
 
 ; Master ACK.
 i2c_ack:
 ld (mmu_i2c00),A
-nop
-nop
-nop
+and A,(0xFF)
+and A,(0xFF)
+and A,(0xFF)
 ld (mmu_i2c01),A
-nop
+and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
 
@@ -54,7 +60,7 @@ pop A
 i2c_tx_bit:
 ld (mmu_i2cA0),A
 ld (mmu_i2cA1),A
-nop
+and A,(0xFF)
 ld (mmu_i2cA0),A
 rl A
 push A
@@ -70,9 +76,9 @@ i2c_rx_byte:
 ld A,(8)
 i2c_rx_bit:
 ld (mmu_i2cZ0),A
-nop
+and A,(0xFF)
 ld (mmu_i2cZ1),A
-nop
+and A,(0xFF)
 ld (mmu_i2cZ0),A
 sub A,(1)
 jp nz,i2c_rx_bit

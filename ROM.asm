@@ -1,3 +1,15 @@
+; P3054L Long-Life Intraperitoneal Transmitter Main Program.
+;
+; This program is written for the RCM5 Reduced Instruction
+; Set Microcontroller, Five-Bit Opcodes configured with a
+; ten-bit address. Addresses 0x000 to 0x0FF provide the
+; constants 0x00 to 0xFF. A read from any location in this
+; range returns an eight-bit constant equal to the lower 
+; eight bits of the address. Addresses 0x300 to 0x3FF are
+; occupied by the process RAM. In this region, we can 
+; read and write using the RCM5's index register, IX, by
+; loading IX with an offset from address 0x300.
+
 ; Control Register Locations.
 
 const mmu_drq   0x0201
@@ -36,10 +48,16 @@ const scr_1     0x0307
 
 ; Pointers to RAM. These are offsets from the base of
 ; the RAM space. When loaded into IX the RMC5 will add
-; 0x300 to obtain the address of location in RAM.
+; 0x300 to obtain the address of location in RAM. These
+; pointers are eight-bit constants. When we load them
+; into IX, we start by loading A with the contents of
+; the absolute address of the pointer, which will load
+; its eight-bit value from the constant space. Now we
+; push A, pop IX and we have the eight-bit offset 
+; pointer in IX ready for ld A,(IX) and ld (IX),A.
 
 const scr_0_ptr   0x06
-const scr_0_ptr   0x07
+const scr_1_ptr   0x07
 
 ; Boot and Interrupt Vectors.
 
@@ -93,7 +111,7 @@ ld A,(0x00)
 ld (scr_1),A
 ld A,(2)
 ld (reg_C),A
-ld A,scr_0_ptr
+ld A,(scr_0_ptr)
 push A
 pop IX
 call i2c_wr
