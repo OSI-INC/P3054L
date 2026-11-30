@@ -73,6 +73,8 @@
 -- Data Register, and Sample Accumulator back over to FCK and
 -- use new PCK Strobe (PCKS) signal to pick out one in four FCK-- periods so that signals generated on PCK by the Software 
 -- Dispatcher when they are applied to these faster machines.
+-- Move process RAM up to 0x300 so we can work with the new
+-- RCM5 index pointer implementation.
 
 
 library ieee;
@@ -105,7 +107,7 @@ entity main is
 	
 	-- Calibration Constants
 	constant default_rf_calib : natural := 6;
-	subtype fck_mask_type is std_logic_vector(8 downto 0);
+	subtype fck_mask_type is std_logic_vector(7 downto 0);
 	constant default_fck_mask : fck_mask_type := x"10";
 end;
 
@@ -188,12 +190,12 @@ architecture behavior of main is
 -- Memory Map Constants, sizes and base addresses.
 	constant mmu_const_bot : natural := 16#0000#;
 	constant mmu_const_top : natural := 16#00FF#;
-	constant mmu_ram_bot   : natural := 16#0100#;
-	constant mmu_ram_top   : natural := 16#01FF#;
+	constant mmu_free_bot  : natural := 16#0100#;
+	constant mmu_free_top  : natural := 16#01FF#;
 	constant mmu_ctrl_bot  : natural := 16#0200#;
 	constant mmu_ctrl_top  : natural := 16#02FF#;
-	constant mmu_cmd_bot   : natural := 16#0300#;
-	constant mmu_cmd_top   : natural := 16#03FF#;
+	constant mmu_ram_bot   : natural := 16#0300#;
+	constant mmu_ram_top   : natural := 16#03FF#;
 	constant mmu_ram_len   : positive := 5; -- Process RAM Address Length
 	
 -- Our assignment of addresses to control registers is designed
@@ -224,6 +226,9 @@ architecture behavior of main is
 -- in a manner consistent with the MMU decoder, and choose a canonical 
 -- address that selects only the new read or write register, or else 
 -- we will find we are writing to multiple registers at the same time.
+-- In our table of control register canonical addresses, we provide
+-- the offsets from the base of the control space, no the full
+-- address. Add mmu_ctrl_bot to obtain the canonical address.
 
 -- MMU Read Registers. The first one is the command memory portal, which
 -- is a read-write register that we can read from canonical offset 0x00,

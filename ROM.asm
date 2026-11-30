@@ -22,16 +22,24 @@ const mmu_i2cA1 0x0283
 const mmu_i2cZ0 0x0284
 const mmu_i2cZ1 0x0285
 
-; Scratchpad Register Locations.
+; Variables in RAM. These include scratchpad registers
+; that we use in place of CPU-resident registers. 
 
-const reg_B     0x0100 
-const reg_C     0x0101
-const reg_D     0x0102
-const reg_E     0x0103
-const reg_H     0x0104
-const reg_L     0x0105
-const scr_0     0x0106
-const scr_1     0x0107
+const reg_B     0x0300 
+const reg_C     0x0301
+const reg_D     0x0302
+const reg_E     0x0303
+const reg_H     0x0304
+const reg_L     0x0305
+const scr_0     0x0306
+const scr_1     0x0307
+
+; Pointers to RAM. These are offsets from the base of
+; the RAM space. When loaded into IX the RMC5 will add
+; 0x300 to obtain the address of location in RAM.
+
+const scr_0_ptr   0x06
+const scr_0_ptr   0x07
 
 ; Boot and Interrupt Vectors.
 
@@ -85,7 +93,9 @@ ld A,(0x00)
 ld (scr_1),A
 ld A,(2)
 ld (reg_C),A
-ld IX,scr_0
+ld A,scr_0_ptr
+push A
+pop IX
 call i2c_wr
 
 ; Acknowledge the boot request. Wen we do this,
