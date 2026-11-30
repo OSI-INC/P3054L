@@ -74,8 +74,9 @@
 -- use new PCK Strobe (PCKS) signal to pick out one in four FCK-- periods so that signals generated on PCK by the Software 
 -- Dispatcher when they are applied to these faster machines.
 -- Move process RAM up to 0x300 so we can work with the new
--- RCM5 index pointer implementation.
-
+-- RCM5 index pointer implementation. Use ICK to clock the 
+-- instruction memory with a falling edge 50 ns after the rising
+-- edge of PCK. This allows more time for decoding instructions,-- which in turn allows us to boost PCK from 2.5 MHz to 5.0 MHz.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -138,9 +139,9 @@ architecture behavior of main is
 -- not be always increasing with mask bit index. We find the period
 -- of the ring oscillator is more consistent from one compile to 
 -- the next if we preserve the control signals too.
-	signal TCK, FCK, PCK, PCKS, MCK : std_logic;
-	attribute syn_keep of TCK, FCK, PCK, PCKS, MCK : signal is true;
-	attribute nomerge of TCK, FCK, PCK, PCKS, MCK : signal is ""; 
+	signal TCK, FCK, PCK, PCKS, ICK, MCK : std_logic;
+	attribute syn_keep of TCK, FCK, PCK, PCKS, ICK, MCK : signal is true;
+	attribute nomerge of TCK, FCK, PCK, PCKS, ICK, MCK : signal is ""; 
 	signal FCKEN : boolean; 
 	attribute syn_keep of FCKEN : signal is true;
 	attribute nomerge of FCKEN : signal is ""; 
@@ -391,10 +392,10 @@ begin
 			CK => FCK
 		);
 		
--- The Clock Divider produces the Transmit Clock (TCK) for the-- Message Transmitter, 5 MHz, and the Processor Clock (PCK) for
--- the Software Dispatcher, 2.5 MHz, and PCK Strobe for use
--- with Software Dispatcher signals that control processes that
--- run on FCK.
+-- The Clock Divider produces the Transmit Clock (TCK) for the-- Message Transmitter, always 5 MHz, and the Processor Clock 
+-- (PCK) for the Software Dispatcher, which we currently have-- set to 5 MHz also, PCK Strobe (PCKS) to isolate one FCK 
+-- period in each PCK period. We also have Instruction Clock
+-- (ICK) for the Software Dispatcher's ROM.
 	Clock_Divider : process (all) is
 	constant max_count : natural := 4;
 	variable state : natural range 0 to max_count-1;
@@ -407,11 +408,11 @@ begin
 				PCKS <= '1';
 			when 1 =>
 				TCK <= '0';
-				PCK <= '1';
+				PCK <= '0';
 				PCKS <= '0';
 			when 2 =>
 				TCK <= '1';
-				PCK <= '0';
+				PCK <= '1';
 				PCKS <= '0';
 			when 3 =>
 				TCK <= '0';
@@ -419,6 +420,9 @@ begin
 				PCKS <= '0';
 			end case;
 			state := (state + 1) mod max_count;
+		end if;
+		if rising_edge(FCK) then
+			ICK <= PCKS;
 		end if;
 	end process;
 
@@ -659,13 +663,11 @@ begin
 -- bytes, but rather a concatination of a five-bit opcode and an
 -- address. With a ten-bit address, the instructions are 15 bits
 -- wide. The current implementation uses nine of the ten program-- counter bits to address a 512-location instruction memory. The
--- instruction memory must run on the falling edge of PCK, or  
--- some other edge before the next rising edge of the microcontroller 
--- clock.
+-- instruction memory must run on a clock edge following the rising-- edge of PCK.
 	Dispatcher_ROM : entity ROM
 		port map (
 			Address => prog_cntr(mcu_addr_len-2 downto 0),
-			OutClock => not PCK,
+			OutClock => ICK,
 			OutClockEn => '1',
 			Reset => '0',
 			Q => prog_data
@@ -690,12 +692,12 @@ begin
 -- so obtain some reduction in its size. We do not drive its Interrupt
 -- Request (IRQ) or Clock Enable (CKEN) inputs. We do not use its 
 -- Interrupt Service (ISRV) or Read Data Strobe (RDS) outputs. The
--- MCU runs of the Processor Clock (PCK), which is one quarter the 
--- Fast Clock (FCK). Because PCK runs off the falling edges of FCK, 
--- a PCK rising edge will occur just after an FCK falling edge. When
--- the dispatcher needs to control a process running off FCK, we use
--- the PCK Strobe (PCKS) signal to gate the signal produced by the
--- dispatcher so as to assert the signal for only one period of FCK.
+-- MCU runs of the Processor Clock (PCK). Because PCK runs off the 
+-- falling edges of FCK, a PCK rising edge will occur just after a
+-- FCK falling edge. When the dispatcher needs to control a process 
+-- running off FCK, we use the PCK Strobe (PCKS) signal to gate the 
+-- signal produced by the dispatcher so as to assert the signal for 
+-- only one period of FCK.
 	Software_Dispatcher : entity RMC5_MCU
 		generic map (
 			addr_len => mcu_addr_len,
