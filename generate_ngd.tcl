@@ -51,7 +51,7 @@ set Para(FPGAPath) "[file join $Para(install_dir) ispfpga bin $platformpath]"
 set Para(bin_dir) "[file join $Para(install_dir) bin $platformpath]"
 
 set Para(ModuleName) "ROM"
-set Para(Module) "ROM"
+set Para(Module) "RAM_DP_TRUE"
 set Para(libname) machxo2
 set Para(arch_name) xo2c00
 set Para(PartType) "LCMXO2-1200ZE"

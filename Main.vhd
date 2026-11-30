@@ -81,7 +81,16 @@
 -- Re-work I2C routines to run at higher speed, which includes
 -- figuring out how to deal with the 600-ns rise time of SDA.
 
--- V2.11 [30-NOV-26] Move command memory into MCU RAM.
+-- V2.11 [30-NOV-26] Move command memory into MCU RAM. Use 
+-- RCM5 interrupt service routine to read and store bytes and
+-- to check for overflow. Combine instruction and process memory
+-- of RCM5 into one 1024-location 15-bit wide dual-port RAM
+-- constructed out of two EBRs. We dedicate first 896 locations-- to instructions and the top 128 locations to process RAM.
+-- Command reception, interpretation, and overflow handling 
+-- all working. Telemetry transmission and ADC reading working. 
+-- Configuration of TMP117 working. Have not tested I2C reads 
+-- yet. Our prototype code is 266 instructions. Max MCU clock
+-- speed is 16 MHz at VCC = 1.14 V. Compiled size 596 LUTs.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -666,31 +675,28 @@ begin
 		NADC4 <= to_std_logic(not (ADCCS and (sd_addr = x4_addr)));
 	end process;
 
--- Software Dispatcher Instruction Memory. This read-only memory
--- holds the dispatcher's program. The instructions are not
--- bytes, but rather a concatenation of a five-bit opcode and an
--- address. With a ten-bit address, the instructions are 15 bits
--- wide. The current implementation uses nine of the ten program-- counter bits to address a 512-location instruction memory. The
--- instruction memory must run on a clock edge following the rising-- edge of PCK.
+-- Software Dispatcher Memory. This dual-port memory combines
+-- instruction and process memory. The first 896 locations are
+-- read-only instruction memory. The top 128 locations are
+-- the dispatcher's process RAM. These 128 bytes appear in
+-- the dispatcher's process memopry twice: once from 0x300 to-- 0x37F and again from 0x380 to 0x3FF.
 	Dispatcher_ROM : entity ROM
 		port map (
-			Address => prog_cntr(mcu_addr_len-2 downto 0),
-			OutClock => ICK,
-			OutClockEn => '1',
-			Reset => '0',
-			Q => prog_data
-		);
--- The Software Dispatcher Process Memory. This is a single-port 
--- RAM built in LUTs. We write on the rising edge of the
--- microcontroller clock and our reads are asynchronous.
-	Dispatcher_RAM : entity RAM
-		port map (
-			Address => mcu_addr(mmu_ram_len-1 downto 0),
-			Clock => PCK,
-			ClockEn => '1',
-			WE => RAMWR,
-			Data => mcu_data_out,
-			Q => ram_data
+			AddressA => prog_cntr(mcu_addr_len-1 downto 0),
+			ClockA => ICK,
+			ClockEnA => '1',
+			DataInA => (others => '0'),
+			ResetA => '0',
+			WrA => '0',
+			QA => prog_data,
+			AddressB => "111" & mcu_addr(6 downto 0),
+			ClockB => not ICK,
+			ClockEnB => '1',
+			DataInB => "0000000" & mcu_data_out,
+			ResetB => '0',
+			WrB => RAMWR,
+			QB(7 downto 0) => ram_data,
+			QB(14 downto 8) => open	
 		);
 	
 -- The Software Dispatcher is a microcontroller that performs several
