@@ -737,14 +737,6 @@ begin
 		when mmu_const_bot to mmu_const_top =>
 			mcu_data_in <= mcu_addr(7 downto 0);
 			
-		-- The process RAM space is 256 bytes, which may be many times
-		-- larger than the available RAM locations. On write cycles we
-		-- perform a synchronous write on the rising edge of PCK with
-		-- Write Data Strobe (WDS).
-		when mmu_ram_bot to mmu_ram_top =>
-			mcu_data_in <= ram_data;
-			RAMWR <= to_std_logic(WDS);
-			
 		-- Read-Only Registers. We have four of these. Their addresses
 		-- overlap with write-only registers, but not with one another.
 		when mmu_ctrl_bot to mmu_ctrl_top =>
@@ -792,10 +784,17 @@ begin
 				
 			end case;
 		
-		-- The command memory space is where we might put the incoming
-		-- command in the future.
-		when mmu_cmd_bot to mmu_cmd_top =>
+		-- This block of the address space is free for future use.
+		when mmu_free_bot to mmu_free_top =>
 			null;
+			
+		-- The process RAM space is the top 256 bytes at the top of the
+		-- process address space, where we can use the RCM5 index pointer.
+		-- On write cycles we perform a synchronous write on the rising 
+		-- edge of PCK with Write Data Strobe (WDS).
+		when mmu_ram_bot to mmu_ram_top =>
+			mcu_data_in <= ram_data;
+			RAMWR <= to_std_logic(WDS);
 			
 		end case;
 		

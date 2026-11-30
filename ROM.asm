@@ -1,13 +1,13 @@
 ; P3054L Long-Life Intraperitoneal Transmitter Main Program.
 ;
-; This program is written for the RCM5 Reduced Instruction
+; This program is written for the RMC5 Reduced Instruction
 ; Set Microcontroller, Five-Bit Opcodes configured with a
 ; ten-bit address. Addresses 0x000 to 0x0FF provide the
 ; constants 0x00 to 0xFF. A read from any location in this
 ; range returns an eight-bit constant equal to the lower 
 ; eight bits of the address. Addresses 0x300 to 0x3FF are
 ; occupied by the process RAM. In this region, we can 
-; read and write using the RCM5's index register, IX, by
+; read and write using the RMC5's index register, IX, by
 ; loading IX with an offset from address 0x300.
 
 ; Control Register Locations.
@@ -116,7 +116,7 @@ push A
 pop IX
 call i2c_wr
 
-; Acknowledge the boot request. Wen we do this,
+; Acknowledge the boot request. When we do this,
 ; the processor clock will stop unless there is
 ; a pending dispatch.
 
