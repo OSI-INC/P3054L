@@ -288,6 +288,7 @@ architecture behavior of main is
 		SRACK, -- Sensor Reader Acknowledge
 		SDSHSD, -- Software Dispatcher Shift Sample Data
 		IRQ, -- Interrupt Request
+		ISRV, -- Interrupt Service
 		IRQRST -- Interrupt Request Reset
 		: boolean := false;
 	signal SDWRSM, -- Software Dispatcher Write to Sample Memory
@@ -326,7 +327,6 @@ architecture behavior of main is
 -- Command Processor
 	subtype cmd_data_type is std_logic_vector(7 downto 0);
 	signal cmd_in : cmd_data_type; -- Command Memory Data In
-	signal cmd_out : cmd_data_type; -- Command Memory Data Out
 	signal CMRST, -- Command Memory Reset
 		CMF, -- Command Memory Full
 		CMWR,  -- Command Memory Write
@@ -386,7 +386,8 @@ begin
 -- our acquisition or dispatch processes are not equal.
 	FCKEN <= (ADCRQ xor ADCACK) or (TDRQ xor TDACK) 
 		or (CMDRQ xor CMDACK) or (BOOTRQ xor BOOTACK)
-		or (SRRQ xor SRACK) or (TXRQ xor TXACK);
+		or (SRRQ xor SRACK) or (TXRQ xor TXACK)
+		or (IRQ or ISRV);
 	Fast_Clock : entity ring_oscillator 
 		generic map (
 			num_gates => fck_num_gates
@@ -694,17 +695,12 @@ begin
 	
 -- The Software Dispatcher is a microcontroller that performs several
 -- tasks in response to flags set by the Telemetry Scheduler, Command
--- Receiver, and Power-Up processes. We instantiate an RMC5
--- microcontroller, but we don't use all its port signals, and
--- so obtain some reduction in its size. We do not drive its Interrupt
--- Request (IRQ) or Clock Enable (CKEN) inputs. We do not use its 
--- Interrupt Service (ISRV) or Read Data Strobe (RDS) outputs. The
--- MCU runs off the Processor Clock (PCK). Because PCK runs off the 
--- falling edges of FCK, a PCK rising edge will occur just after a
--- FCK falling edge. When the dispatcher needs to control a process 
--- running off FCK, we use the PCK Strobe (PCKS) signal to gate the 
--- signal produced by the dispatcher so as to assert the signal for 
--- only one period of FCK.
+-- Receiver, and Power-Up processes. The MCU runs off the Processor 
+-- Clock (PCK). Because PCK runs off the falling edges of FCK, a PCK 
+-- rising edge will occur just after a FCK falling edge. When the 
+-- dispatcher needs to control a process running off FCK, we use the 
+-- PCK Strobe (PCKS) signal to gate the signal produced by the 
+-- dispatcher so as to assert the signal for only one period of FCK.
 	Software_Dispatcher : entity RMC5_MCU
 		generic map (
 			addr_len => mcu_addr_len,
@@ -718,6 +714,7 @@ begin
 			mcu_addr => mcu_addr,
 			WDS => WDS,
 			IRQ => IRQ,
+			ISRV => ISRV,
 			RESET => RESET,
 			CK => PCK,
 			CKEN => true
@@ -834,7 +831,7 @@ begin
 			MCULED <= '0';
 			MCUMSR <= '0';
 			MCUDC <= '0';
-			IRQRST <= false;
+			IRQRST <= true;
 			CMF <= false;
 		elsif rising_edge(PCK) then
 			REBOOT <= false;
