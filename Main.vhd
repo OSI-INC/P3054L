@@ -110,7 +110,7 @@ entity main is
 	-- Calibration Constants
 	constant default_rf_calib : natural := 6;
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
-	constant default_fck_mask : fck_mask_type := x"10";
+	constant default_fck_mask : fck_mask_type := x"80";
 end;
 
 architecture behavior of main is
@@ -143,11 +143,11 @@ architecture behavior of main is
 	signal TCK, FCK, PCK, PCKS, ICK, MCK : std_logic;
 	attribute syn_keep of TCK, FCK, PCK, PCKS, ICK, MCK : signal is true;
 	attribute nomerge of TCK, FCK, PCK, PCKS, ICK, MCK : signal is ""; 
-	signal FCKEN : boolean; 
+	signal FCKEN : boolean := false; 
 	attribute syn_keep of FCKEN : signal is true;
 	attribute nomerge of FCKEN : signal is ""; 
 	constant fck_num_gates : natural := 26;
-	signal fck_mask : fck_mask_type;
+	signal fck_mask : fck_mask_type := default_fck_mask;
 	attribute syn_keep of fck_mask : signal is true;
 	attribute nomerge of fck_mask : signal is ""; 
 
@@ -275,8 +275,9 @@ architecture behavior of main is
 	signal WDS : boolean;
 	signal RAMWR : std_logic;
 	signal df_reg : nibble_type;
+	signal MCULED, MCUMSR, MCUDC : std_logic;
 
--- Software Dispatcher.
+-- Software Dispatcher
 	signal TDRQ, -- Telemetry Dispatcher Request
 		TDACK, -- Telemetry Dispatcher Acknowledge
 		SRRQ, -- Sensor Reader Request
@@ -828,9 +829,9 @@ begin
 			rf_calib <= default_rf_calib;
 			fck_mask <= default_fck_mask;
 			REBOOT <= false;
-			LED <= '0';
-			MSR <= '0';
-			DC <= '0';
+			MCULED <= '0';
+			MCUMSR <= '0';
+			MCUDC <= '0';
 		elsif rising_edge(PCK) then
 			REBOOT <= false;
 			SDWRSM <= '0';
@@ -984,13 +985,13 @@ begin
 							-- closes impedance measurement switch with separate bits.
 							-- Canonical offset mmu_acfg.
 							if (mcu_addr(2) = '1') then
-								DC <= mcu_data_out(0);
-								MSR <= mcu_data_out(1);
+								MCUDC <= mcu_data_out(0);
+								MCUMSR <= mcu_data_out(1);
 							end if;
 							
 							-- Indicator lamp control. Canonical offset mmu_led.
 							if (mcu_addr(3) = '1') then
-								LED <= mcu_data_out(2);
+								MCULED <= mcu_data_out(2);
 							end if;
 						end if;
 					end if;
@@ -1362,7 +1363,7 @@ begin
 -- It stores command bytes in the Command Memory until it detects Terminate Command (TCMD). If
 -- the Error Check reports no error, the processor proceeds to read the instructions of the
 -- command out of the command memory and execute them. 
-	Command_Processor: process (all) is
+	Command_Processor : process (all) is
 		
 		-- General-purpose state names for the Command Processor
 		constant idle_s : natural := 0;
@@ -1466,5 +1467,15 @@ begin
 		CMDRCV <= (state > idle_s) and (state < complete_s);
 	end process;
 	
-	TP <= to_std_logic(FCKEN);
+-- Here we combine our useful outputs LED, MSR, and DC with possible test signals
+-- for debugging. In production versions of this code, these three signals will
+-- be set exclusively by the MCU-resident Software Dispatcher. We also have one
+-- dedicated test point, TP.
+	Test_Points : process (all) is
+	begin
+		TP <= SCL;
+		LED <= MCULED;
+		MSR <= SDA;
+		DC <= MCUDC;
+	end process;
 end behavior;

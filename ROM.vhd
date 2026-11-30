@@ -2,7 +2,7 @@
 -- Module  Version: 5.4
 --C:\lscc\diamond\3.12\ispfpga\bin\nt64\scuba.exe -w -n ROM -lang vhdl -synth synplify -bus_exp 7 -bb -arch xo2c00 -type bram -wp 00 -rp 1100 -addr_width 9 -data_width 15 -num_rows 512 -cascade -1 -memfile c:/kevan/a3054/p3054l/rom.mem -memformat bin 
 
--- Sun Nov 29 22:10:15 2026
+-- Mon Nov 30 11:02:29 2026
 
 library IEEE;
 use IEEE.std_logic_1164.all;
