@@ -153,11 +153,7 @@ architecture behavior of main is
 	attribute nomerge of RESET : signal is "";
 	signal SFLAG, STDBY : std_logic;
 	signal BOOT : boolean := false;
-	
--- Boot-Up Signals
-	constant BOOTRQ : boolean := true;
-	signal BOOTACK : boolean := false;	
-	
+		
 -- Ring Oscillator, Fast Clock, and Transmit Clock. We want the 
 -- compiler to preserve the fck_mask bits or else FCK period will 
 -- not be always increasing with mask bit index. We find the period
@@ -304,14 +300,12 @@ architecture behavior of main is
 		TDACK, -- Telemetry Dispatcher Acknowledge
 		SRRQ, -- Sensor Reader Request
 		SRACK, -- Sensor Reader Acknowledge
-		SDSHSR, -- Software Dispatcher Shift Sample Register
 		SDLDSR, -- Software Dispatcher Load Sample Register
 		IRQ, -- Interrupt Request
 		ISRV, -- Interrupt Service
 		IRQRST -- Interrupt Request Reset
 		: boolean := false;
 	signal SDWRSM, -- Software Dispatcher Write to Sample Memory
-		SDBIT, -- Software Dispatcher Bit for Sample Register
 		SDADD, -- Software Dispatcher Accumulator Addition
 		SDRSTACC -- Software Dispatcher Reset Accumulator
 		: std_logic;
@@ -404,10 +398,8 @@ begin
 -- calibrated so that it produces FCK of 10 MHz. The Fast Clock is
 -- enabled whenever the request and acknowledgment signals of one of
 -- our acquisition or dispatch processes are not equal.
-	FCKEN <= (ADCRQ xor ADCACK) or (TDRQ xor TDACK) 
-		or (CMDRQ xor CMDACK) or (BOOTRQ xor BOOTACK)
-		or (SRRQ xor SRACK) or (TXRQ xor TXACK)
-		or (IRQ or ISRV);
+	FCKEN <= (ADCRQ xor ADCACK) or (TDRQ xor TDACK) or (CMDRQ xor CMDACK) 
+		or (SRRQ xor SRACK) or (TXRQ xor TXACK) or (IRQ or ISRV);
 	Fast_Clock : entity ring_oscillator 
 		generic map (
 			num_gates => fck_num_gates
@@ -539,11 +531,9 @@ begin
 				sample_data(17 downto 10) <= sample_data(9 downto 2);
 				sample_data(9 downto 2) <= srlb_byte;
 				sample_data(1 downto 0) <= "00";
-			elsif ADCSHSR or (SDSHSR and (PCKS = '1')) then
+			elsif ADCSHSR then
 				sample_data(17 downto 1) <= sample_data(16 downto 0);
-				sample_data(0) <=
-					(ADCBIT and to_std_logic(ADCSHSR))
-					or (SDBIT and to_std_logic(SDSHSR));
+				sample_data(0) <= ADCBIT;
 			end if;
 		end if;
 	end process;	
@@ -804,10 +794,9 @@ begin
 			when "01" =>
 				mcu_data_in(0) <= to_std_logic(TDRQ xor TDACK);
 				mcu_data_in(1) <= to_std_logic(CMDRQ xor CMDACK);
-				mcu_data_in(2) <= to_std_logic(BOOTRQ xor BOOTACK);
-				mcu_data_in(3) <= to_std_logic(SRRQ xor SRACK);
-				mcu_data_in(4) <= to_std_logic(ADCRQ xor ADCACK);
-				mcu_data_in(5) <= to_std_logic(TXRQ xor TXACK);
+				mcu_data_in(2) <= to_std_logic(SRRQ xor SRACK);
+				mcu_data_in(3) <= to_std_logic(ADCRQ xor ADCACK);
+				mcu_data_in(4) <= to_std_logic(TXRQ xor TXACK);
 				
 			-- The status register provides information about the state of
 			-- peripheral logic and memories. The bit assignments are
@@ -841,7 +830,6 @@ begin
 		-- signals, but not all.
 		if (RESET = '1') then
 			TDACK <= false;
-			BOOTACK <= false;
 			CMDACK <= false;
 			SRACK <= false;
 			ADCRQ <= false;
@@ -849,10 +837,8 @@ begin
 			TXRQ <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
-			SDSHSR <= false;
 			SDLDSR <= false;
 			SDADD <= '0';
-			SDBIT <= '0';
 			adc_shift <= 4;
 			SDA <= 'Z';
 			SCL <= '1';
@@ -869,7 +855,6 @@ begin
 			BOOT <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
-			SDSHSR <= false;
 			SDLDSR <= false;
 			SDADD <= '0';
 			IRQRST <= false;
@@ -926,18 +911,15 @@ begin
 									CMDACK <= CMDRQ;
 								end if;
 								if (mcu_data_out(2) = '1') then
-									BOOTACK <= BOOTRQ;
-								end if;
-								if (mcu_data_out(3) = '1') then
 									SRACK <= SRRQ;
 								end if;
-								if (mcu_data_out(4) = '1') then
+								if (mcu_data_out(3) = '1') then
 									ADCRQ <= not ADCRQ;
 								end if;
-								if (mcu_data_out(5) = '1') then
+								if (mcu_data_out(4) = '1') then
 									TXRQ <= not TXRQ;
 								end if;
-								IRQRST <= mcu_data_out(7) = '1';
+								IRQRST <= (mcu_data_out(7) = '1');
 							end if;
 							
 							-- The sample accumulator control register. Canonical
@@ -945,9 +927,7 @@ begin
 							if (mcu_addr(1) = '1') then
 								SDRSTACC <= mcu_data_out(0);					
 								SDWRSM <= mcu_data_out(1);
-								SDSHSR <= (mcu_data_out(2) = '1');
-								SDADD <= mcu_data_out(3);
-								SDBIT <= mcu_data_out(4);
+								SDADD <= mcu_data_out(2);
 							end if;
 							
 							-- The command memory portal, write-only side. We use 
@@ -1029,7 +1009,7 @@ begin
 							
 							-- Indicator lamp control. Canonical offset mmu_led.
 							if (mcu_addr(3) = '1') then
-								MCULED <= mcu_data_out(2);
+								MCULED <= mcu_data_out(0);
 							end if;
 						end if;
 					end if;

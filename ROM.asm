@@ -14,7 +14,7 @@
 ; Constant Declarations.
 ; -----------------------------------------------
 
-; Control Register Locations.
+; Control Register Locations
 
 const mmu_drq   0x0201
 const mmu_sr    0x0202
@@ -27,7 +27,7 @@ const mmu_shift 0x0221
 const mmu_xch   0x0222
 const mmu_rfc   0x0224
 const mmu_fck   0x0228
-const mmu_dfr   0x0241
+const mmu_srb   0x0241
 const mmu_rst   0x0242
 const mmu_acfg  0x0244
 const mmu_led   0x0248
@@ -38,8 +38,7 @@ const mmu_i2cA1 0x0283
 const mmu_i2cZ0 0x0284
 const mmu_i2cZ1 0x0285
 
-; Variables in RAM. These include scratchpad registers
-; that we use in place of CPU-resident registers. 
+; Working Registers
 
 const reg_B     0x0300 
 const reg_C     0x0301
@@ -49,22 +48,63 @@ const reg_H     0x0304
 const reg_L     0x0305
 const scr_0     0x0306
 const scr_1     0x0307
+
+; Buffers And Their Counters
+
 const cmd_cnt   0x0308
 const cmd_buff  0x0310
 
-; Pointers to RAM. These are offsets from the base of
-; the RAM space. When loaded into IX the RMC5 will add
-; 0x300 to obtain the address of location in RAM. These
-; pointers are eight-bit constants. When we load them
-; into IX, we start by loading A with the contents of
-; the absolute address of the pointer, which will load
-; its eight-bit value from the constant space. Now we
-; push A, pop IX and we have the eight-bit offset 
-; pointer in IX ready for ld A,(IX) and ld (IX),A.
+; Pointers For Use With IX
 
 const scr_0_ptr      0x06
 const scr_1_ptr      0x07
 const cmd_buff_ptr   0x10
+
+; Bit Masks for Control Registers.
+
+const sdrstacc_mask  0x01
+const sdwrsm_mask    0x02
+const sdadd_mask     0x04
+const td_mask        0x01
+const cmd_mask       0x02
+const sr_mask        0x04
+const adc_mask       0x08
+const tx_mask        0x10
+const irqrst_mask    0x80
+const cmf_mask       0x01
+const adccal_mask    0x80
+const boot_mask      0x01
+const tp_mask        0x02
+const dc_mask        0x01
+const msr_mask       0x02
+const led_mask       0x01
+const mck_mask       0x01
+const rck_mask       0x02
+const cmwr_mask      0x04
+const cmrst_mask     0x08
+
+; Command Interpreter Constants
+
+const cmd_max_len      16
+
+; Analog to Digital Converter Constants
+
+const num_adcs          4
+
+; Temperature Sensor Constants.
+
+const tmp_addr     0x49 ; I2C address
+const tmp_treg     0x00 ; Temperature register
+const tmp_creg     0x01 ; Configuration register
+const tmp_oneh     0x0C ; One-shot measurement, MSB
+const tmp_onel     0x00 ; One-shot measurement, LSB
+const tmp_fasth    0x00 ; Fast measurement, MSB
+const tmp_fastl    0x00 ; Fast measurement, LSB
+
+; Mathematical Constants
+
+const off_16bs     0x80
+
 
 ; -----------------------------------------------
 ; Boot and Interrupt Vectors.
@@ -86,89 +126,6 @@ include "I2C.asm"
 ; Sample Register Write Routines
 ; -----------------------------------------------
 
-; Load a sixteen-bit sample from B:C into the eighteen-bit
-; Sample Register, left justified.
-
-sample_load16:
-    ld A,(8)
-    ld (reg_E),A
-    ld A,(reg_B)
-    call sample_shift
-
-    ld A,(8)
-    ld (reg_E),A
-    ld A,(reg_C)
-    call sample_shift
-
-    ld A,(0x04)
-    ld (mmu_sacc),A
-    ld (mmu_sacc),A
-    ret
-
-; Load a twelve-bit sample from B:C into the eighteen-bit
-; Sample Register, left justified. Ignore upper nibble of B.
-
-sample_load12:
-    ld A,(4)
-    ld (reg_E),A
-    ld A,(reg_B)
-    rl A
-    rl A
-    rl A
-    rl A
-    call sample_shift
-
-    ld A,(8)
-    ld (reg_E),A
-    ld A,(reg_C)
-    call sample_shift
-
-    ld A,(0x04)
-    ld (mmu_sacc),A
-    ld (mmu_sacc),A
-    ld (mmu_sacc),A
-    ld (mmu_sacc),A
-    ld (mmu_sacc),A
-    ld (mmu_sacc),A
-    ret
-
-; Shift reg_E bits from A into the Sample Register,
-; most significant bit first.
-
-sample_shift:
-    rl A
-    ld (reg_D),A
-    ld A,(0x04)
-    jp nc,sample_shift_bit
-    or A,(0x10)
-sample_shift_bit:
-    ld (mmu_sacc),A
-    ld A,(reg_E)
-    sub A,(1)
-    ld (reg_E),A
-    ld A,(reg_D)
-    jp nz,sample_shift
-    ret
-    
-; Copy the Sample Register into the selected Sample Memory
-; location, replacing the previous contents. Modifies A, 
-; preserves F.
-
-sample_store:
-    ld A,(0x01)
-    ld (mmu_sacc),A
-    ld A,(0x02)
-    ld (mmu_sacc),A
-
-; Add the Sample Register to the selected Sample Memory
-; location and store the sum. Modifies A, preserves F.
-
-sample_accumulate:
-    ld A,(0x08)
-    ld (mmu_sacc),A
-    ld A,(0x02)
-    ld (mmu_sacc),A
-    ret
     
 ; -----------------------------------------------
 ; Interrupt Service Routine.
@@ -190,7 +147,7 @@ interrupt:
 ; Acknowledge the interrupt. This clears IRQ but we will
 ; keep running because FCK runs off IRQ or ISRV.
 
-	ld A,(0x80)
+	ld A,(irqrst_mask)
 	ld (mmu_dack),A
 
 ; Pop the status register and check the Command Memory Write 
@@ -199,16 +156,16 @@ interrupt:
 int_cmwr:
 	pop A
 	push A
-	and A,(0x04)
+	and A,(cmd_mask)
 	jp z,int_cmrst
 
 ; The CMWR bit is set. Check if our buffer is full. If so, 
 ; set the Command Memory Full (CMF) bit. 
 
 	ld A,(cmd_cnt)
-	sub A,(16)
+	sub A,(cmd_max_len)
 	jp c,int_write
-	ld A,(0x01)
+	ld A,(cmf_mask)
 	ld (mmu_cmp),A
 	jp int_done
 
@@ -234,7 +191,7 @@ int_write:
 int_cmrst:
 	pop A
 	push A
-	and A,(0x08)
+	and A,(cmrst_mask)
 	jp z,int_done
 	ld A,(0)
 	ld (mmu_cmp),A
@@ -264,7 +221,7 @@ boot:
 ; on the LED to make our boot flash.
 
 	seti
-	ld A,(0x04)
+	ld A,(led_mask)
 	ld (mmu_led),A
 
 ; Clear the command buffer pointer in anticipation of the
@@ -285,30 +242,30 @@ boot:
 adc_calib_loop:
 	ld A,(reg_B)
 	ld (mmu_saddr),A
-	ld A,(0x84)
+	ld A,(adccal_mask)
 	ld (mmu_shift),A
-	ld A,(0x10)
+	ld A,(adc_mask)
 	ld (mmu_dack),A
 adc_calib_wait:
 	ld A,(mmu_drq)
-	and A,(0x10)
+	and A,(adc_mask)
 	jp nz,adc_calib_wait
 	ld A,(reg_B)
 	add A,(1)
 	ld (reg_B),A
-	sub A,(4)
+	sub A,(num_adcs)
 	jp nz,adc_calib_loop
 
 ; Configure the TMP117 for one-shot measurement. After one 
 ; conversion, the sensor enters shutdown.
 
-	ld A,(0x49)
+	ld A,(tmp_addr)
 	ld (reg_H),A
-	ld A,(0x01)
+	ld A,(tmp_creg)
 	ld (reg_L),A
-	ld A,(0x0C)
+	ld A,(tmp_oneh)
 	ld (scr_0),A
-	ld A,(0x00)
+	ld A,(tmp_onel)
 	ld (scr_1),A
 	ld A,(2)
 	ld (reg_C),A
@@ -316,12 +273,6 @@ adc_calib_wait:
 	push A
 	pop IX
 	call i2c_wr
-
-; Acknowledge the boot request. When we do this, the processor 
-; clock will stop unless there is a pending dispatch.
-
-	ld A,(0x04)
-	ld (mmu_dack),A
 
 ; Turn off the LED, enable interrupts, and jump to main program.
 
@@ -343,25 +294,25 @@ telemetry_dispatcher:
 	ld (mmu_saddr),A
 	ld A,(1)
 	ld (mmu_xch),A
-	ld A,(0x20)
+	ld A,(tx_mask)
 	ld (mmu_dack),A
 
 ; Wait for transmission to complete.
 
 tx_wait:
 	ld A,(mmu_drq)
-	and A,(0x20)
+	and A,(tx_mask)
 	jp nz,tx_wait
 
 ; Reset sample accumulator and write a zero to the
 ; sample memory location. Acknowledge the dispatch 
 ; request and return.
 
-	ld A,(0x01)
+	ld A,(sdrstacc_mask)
 	ld (mmu_sacc),A
-	ld A,(0x02)
+	ld A,(sdwrsm_mask)
 	ld (mmu_sacc),A
-	ld A,(0x01)
+	ld A,(td_mask)
 	ld (mmu_dack),A
 	ret
 
@@ -410,7 +361,7 @@ command_interpreter:
 cmd_done:
 	ld A,(0)
 	ld (cmd_cnt),A
-	ld A,(0x02)
+	ld A,(cmd_mask)
 	ld (mmu_dack),A
 	ret
 	
@@ -426,19 +377,19 @@ sensor_reader:
 	ld (mmu_saddr),A
 	ld A,(4)
 	ld (mmu_shift),A
-	ld A,(0x10)
+	ld A,(adc_mask)
 	ld (mmu_dack),A
 
-; Wait for conversion and storage to complete.
+; Wait for ADC Reader to complete.
 
 srd_wait:
 	ld A,(mmu_drq)
-	and A,(0x10)
+	and A,(adc_mask)
 	jp nz,srd_wait
 
 ; Acknowledge the sensor read request.
 
-	ld A,(0x08)
+	ld A,(sr_mask)
 	ld (mmu_dack),A
 	ret
 	
@@ -454,7 +405,7 @@ main:
 
 check_dispatch:
 	ld A,(mmu_drq)
-	and A,(0x01)
+	and A,(td_mask)
 	jp z,check_srd
 	call telemetry_dispatcher
 
@@ -462,7 +413,7 @@ check_dispatch:
 
 check_srd:
 	ld A,(mmu_drq)
-	and A,(0x08)
+	and A,(sr_mask)
 	jp z,check_cmd
 	call sensor_reader
 
@@ -470,7 +421,7 @@ check_srd:
 
 check_cmd:
 	ld A,(mmu_drq)
-	and A,(0x02)
+	and A,(cmd_mask)
 	jp z,main_done
 	call command_interpreter
 
