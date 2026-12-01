@@ -27,7 +27,7 @@ const mmu_shift 0x0221
 const mmu_xch   0x0222
 const mmu_rfc   0x0224
 const mmu_fck   0x0228
-const mmu_srb   0x0241
+const mmu_srlb  0x0241
 const mmu_rst   0x0242
 const mmu_acfg  0x0244
 const mmu_led   0x0248
@@ -52,13 +52,14 @@ const reg_L     0x0305
 const scr_0     0x0306
 const scr_1     0x0307
 
-; Buffers And Their Counters
+; Buffers And Counters
 
 const cmd_cnt   0x0308
 const cmd_buff  0x0310
 
 ; Pointers For Use With IX
 
+const reg_B_ptr      0x00
 const scr_0_ptr      0x06
 const scr_1_ptr      0x07
 const cmd_buff_ptr   0x10
@@ -96,18 +97,17 @@ const num_adcs          4
 
 ; Temperature Sensor Constants.
 
-const tmp_addr     0x49 ; I2C address
-const tmp_treg     0x00 ; Temperature register
-const tmp_creg     0x01 ; Configuration register
-const tmp_oneh     0x0C ; One-shot measurement, MSB
-const tmp_onel     0x00 ; One-shot measurement, LSB
-const tmp_fasth    0x00 ; Fast measurement, MSB
-const tmp_fastl    0x00 ; Fast measurement, LSB
+const tmp_addr       0x49 ; I2C address
+const tmp_treg       0x00 ; Temperature register
+const tmp_creg       0x01 ; Configuration register
+const tmp_oneh       0x0C ; One-shot measurement, MSB
+const tmp_onel       0x00 ; One-shot measurement, LSB
+const tmp_fasth      0x00 ; Fast measurement, MSB
+const tmp_fastl      0x00 ; Fast measurement, LSB
 
 ; Mathematical Constants
 
-const off_16bs     0x80
-
+const off_16bs       0x80
 
 ; -----------------------------------------------
 ; Boot and Interrupt Vectors.
@@ -129,6 +129,78 @@ include "I2C.asm"
 ; Sample Register Write Routines
 ; -----------------------------------------------
 
+; Load a signed twelve-bit measurement from B:C into
+; the top twelve bits of the Sample Register, with
+; the bottom six bits zero. Convert to offset binary.
+; Modifies A, F, B, C and E.
+
+sample_load12:
+    ld A,(4)
+    ld (reg_E),A
+sample_align12:
+    clrf
+    ld A,(reg_C)
+    rl A
+    ld (reg_C),A
+    ld A,(reg_B)
+    rl A
+    ld (reg_B),A
+    ld A,(reg_E)
+    sub A,(1)
+    ld (reg_E),A
+    jp nz,sample_align12
+
+; Load a signed sixteen-bit measurement from B:C into
+; the top sixteen bits of the Sample Register, with
+; the bottom two bits zero. Convert to offset binary.
+; Modifies A and F. Preserves B and C.
+
+sample_load16:
+    ld A,(reg_B)
+    xor A,(off_16bs)
+    ld (mmu_srlb),A
+    ld A,(reg_C)
+    ld (mmu_srlb),A
+    
+; Replace the selected Sample Memory location with
+; the contents of the Sample Register.
+
+sample_store:
+    ld A,(sdrstacc_mask)
+    ld (mmu_sacc),A
+    ld A,(sdwrsm_mask)
+    ld (mmu_sacc),A
+
+; Add the Sample Register to the selected Sample
+; Memory location and store the sum.
+
+sample_accumulate:
+    ld A,(sdadd_mask)
+    ld (mmu_sacc),A
+    ld A,(sdwrsm_mask)
+    ld (mmu_sacc),A
+    ret
+
+; -----------------------------------------------
+; TMP117 Read and Write Routines
+; -----------------------------------------------
+
+temperature_read:
+    ld A,(tmp_addr)
+    ld (reg_H),A
+    ld A,(tmp_treg)
+    ld (reg_L),A
+    ld A,(2)
+    ld (reg_C),A
+    ld A,(scr_0_ptr)
+    push A
+    pop IX
+    call i2c_rd
+    ld A,(scr_0)
+    ld (reg_B),A
+    ld A,(scr_1)
+    ld (reg_C),A
+    ret
     
 ; -----------------------------------------------
 ; Interrupt Service Routine.
@@ -159,7 +231,7 @@ interrupt:
 int_cmwr:
 	pop A
 	push A
-	and A,(cmd_mask)
+	and A,(cmwr_mask)
 	jp z,int_cmrst
 
 ; The CMWR bit is set. Check if our buffer is full. If so, 
@@ -216,7 +288,7 @@ int_done:
 
 ; We run this program when we power up and after a
 ; reset. We can generate a reset from the program
-; itself by writing to the BOOT control register.
+; itself by writing to the mmu_rst control register.
 
 boot:
 
@@ -276,6 +348,7 @@ adc_calib_wait:
 	push A
 	pop IX
 	call i2c_wr
+	ld A,(0)
 
 ; Turn off the LED, enable interrupts, and jump to main program.
 

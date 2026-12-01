@@ -311,7 +311,7 @@ architecture behavior of main is
 		SDRSTACC -- Software Dispatcher Reset Accumulator
 		: std_logic;
 	signal sd_addr : smem_addr_type; -- Software Dispatcher Sample Select
-	signal srlb_byte : byte_type; -- Sample Register Load Buyte
+	signal srlb_byte : byte_type; -- Sample Register Load Byte
 
 -- Message Transmission.
 	signal TXRQ, -- Transmit Request
@@ -564,7 +564,7 @@ begin
 -- leading zeros into the sample data register by asserting 
 -- ADCSHSR and assigning ADCBIT. The fourteen ADC bits follow, 
 -- and then zero to four more zeros as directed by adc_shift. The 
--- reader asserts ACCADD and ADCSMWR to accumulate and store.
+-- reader asserts ADCADD and ADCWRSM to accumulate and store.
 	ADC_Reader : process (all) is
 		variable state, next_state : natural range 0 to 63 := 0;
 		constant calib_end : natural := 50;
@@ -984,8 +984,8 @@ begin
 						
 							-- The sample register load byte location. A byte written to
 							-- this location will be shifted into the sample register.
-							-- Canonical offset mmu_srl.
-							if (mcu_addr(3) = '1') then
+							-- Canonical offset mmu_srlb.
+							if (mcu_addr(0) = '1') then
 								srlb_byte <= mcu_data_out;
 								SDLDSR <= true;
 							end if;
