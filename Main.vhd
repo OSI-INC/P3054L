@@ -261,6 +261,9 @@ architecture behavior of main is
 	constant mmu_sr    : natural := 16#02#; -- Status Register
 	constant mmu_i2cin : natural := 16#03#; -- I2C Input Data
 
+-- MKU Write Registers, Group Zero.
+	constant mmu_sdbyte : natural := 16#08#; -- Sample Data Byte
+
 -- MMU Write Registers, Group One.
 	constant mmu_dack  : natural := 16#11#; -- Dispatch Acknowledge Bits
 	constant mmu_sacc  : natural := 16#12#; -- Sample Accumulator Control
@@ -304,6 +307,7 @@ architecture behavior of main is
 		SRRQ, -- Sensor Reader Request
 		SRACK, -- Sensor Reader Acknowledge
 		SDSHSD, -- Software Dispatcher Shift Sample Data
+		SDSHSR, -- Software Dispatcher Shift Sample Register by Byte
 		IRQ, -- Interrupt Request
 		ISRV, -- Interrupt Service
 		IRQRST -- Interrupt Request Reset
@@ -314,6 +318,7 @@ architecture behavior of main is
 		SDRSTACC -- Software Dispatcher Reset Accumulator
 		: std_logic;
 	signal sd_addr : smem_addr_type; -- Software Dispatcher Sample Select
+	signal sd_byte : byte_type;
 
 -- Message Transmission.
 	signal TXRQ, -- Transmit Request
@@ -532,7 +537,11 @@ begin
 	Sample_Register : process (all) is
 	begin
 		if falling_edge(FCK) then
-			if ADCSHSD or (SDSHSD and (PCKS = '1')) then
+			if SDSHSR and (PCKS = '1') then
+				sample_data(17 downto 10) <= sample_data(9 downto 2);
+				sample_data(9 downto 2) <= sd_byte;
+				sample_data(1 downto 0) <= "00";
+			elsif ADCSHSD or (SDSHSD and (PCKS = '1')) then
 				sample_data(17 downto 1) <= sample_data(16 downto 0);
 				sample_data(0) <=
 					(ADCBIT and to_std_logic(ADCSHSD))
@@ -550,7 +559,7 @@ begin
 		Result => acc_data,
 		Clock => not FCK,
 		ClockEn => ADCADD or (SDADD and PCKS),
-		Reset => SDRSTACCA
+		Reset => SDRSTACC
 	);
 
 -- The ADC Reader is an acquisition process called by the Sensor 
@@ -842,6 +851,7 @@ begin
 			ADCCAL <= false;
 			TXRQ <= false;
 			SDWRSM <= '0';
+			SDSHSR <= false;
 			SDRSTACC <= '0';
 			SDSHSD <= false;
 			SDADD <= '0';
@@ -862,6 +872,7 @@ begin
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
 			SDSHSD <= false;
+			SDSHSR <= false;
 			SDADD <= '0';
 			IRQRST <= false;
 			if (full_addr >= mmu_ctrl_bot) and (full_addr <= mmu_ctrl_top) then
@@ -901,6 +912,18 @@ begin
 							i2c_in(7 downto 1) <= i2c_in(6 downto 0);
 							i2c_in(0) <= SDA;
 						end if;
+
+					-- Write-Only Register Group Zero. Selected whenever address
+					-- bits A4-A7 are all zero.
+					if (mcu_addr(6 downto 4) = "000") then
+					
+						-- The sample register byte shift location. Canonical offset
+						-- mmu_sdbyte.
+						if (mcu_addr(3) = '1') then
+							sd_byte <= mcu_data_out;
+							SDSHSR <= true;
+						end if;
+					end if;	
 
 					-- Write-Only Register Group One. Selected whenever address bit 
 					-- A4 is HI and bit A7 is LO.
