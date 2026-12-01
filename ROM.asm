@@ -46,6 +46,9 @@ const reg_D     0x0302
 const reg_E     0x0303
 const reg_H     0x0304
 const reg_L     0x0305
+
+; Scratch Variables
+
 const scr_0     0x0306
 const scr_1     0x0307
 

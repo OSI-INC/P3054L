@@ -97,7 +97,8 @@
 -- locations for process memory. Now we have the top 128 
 -- locations of instruction memory being used as 256 locations
 -- of process memory. Add byte-wise shifting from the 
--- Software Dispatcher into the Sample Register.
+-- Software Dispatcher into the Sample Register. Reduce
+-- diagnostic flags to one test point.
 
 library ieee;
 use ieee.std_logic_1164.all;
