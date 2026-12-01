@@ -132,6 +132,7 @@ entity main is
 	constant default_rf_calib : natural := 6;
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
 	constant default_fck_mask : fck_mask_type := x"80";
+	constant fck_num_gates : natural := 26;
 end;
 
 architecture behavior of main is
@@ -167,7 +168,6 @@ architecture behavior of main is
 	signal FCKEN : boolean := false; 
 	attribute syn_keep of FCKEN : signal is true;
 	attribute nomerge of FCKEN : signal is ""; 
-	constant fck_num_gates : natural := 24;
 	signal fck_mask : fck_mask_type := default_fck_mask;
 	attribute syn_keep of fck_mask : signal is true;
 	attribute nomerge of fck_mask : signal is ""; 
@@ -550,7 +550,7 @@ begin
 		Result => acc_data,
 		Clock => not FCK,
 		ClockEn => ADCADD or (SDADD and PCKS),
-		Reset => SDRSTACC
+		Reset => SDRSTACCA
 	);
 
 -- The ADC Reader is an acquisition process called by the Sensor 
