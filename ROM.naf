@@ -1,3 +1,4 @@
+DataInA[15]  i
 DataInA[14]  i
 DataInA[13]  i
 DataInA[12]  i
@@ -13,13 +14,6 @@ DataInA[3]  i
 DataInA[2]  i
 DataInA[1]  i
 DataInA[0]  i
-DataInB[14]  i
-DataInB[13]  i
-DataInB[12]  i
-DataInB[11]  i
-DataInB[10]  i
-DataInB[9]  i
-DataInB[8]  i
 DataInB[7]  i
 DataInB[6]  i
 DataInB[5]  i
@@ -38,6 +32,7 @@ AddressA[3]  i
 AddressA[2]  i
 AddressA[1]  i
 AddressA[0]  i
+AddressB[10]  i
 AddressB[9]  i
 AddressB[8]  i
 AddressB[7]  i
@@ -56,6 +51,7 @@ WrA  i
 WrB  i
 ResetA  i
 ResetB  i
+QA[15]  o
 QA[14]  o
 QA[13]  o
 QA[12]  o
@@ -71,13 +67,6 @@ QA[3]  o
 QA[2]  o
 QA[1]  o
 QA[0]  o
-QB[14]  o
-QB[13]  o
-QB[12]  o
-QB[11]  o
-QB[10]  o
-QB[9]  o
-QB[8]  o
 QB[7]  o
 QB[6]  o
 QB[5]  o

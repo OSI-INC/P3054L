@@ -14,22 +14,22 @@ end entity tb;
 architecture test of tb is 
 
     component ROM
-        port (DataInA : in std_logic_vector(14 downto 0); 
-        DataInB : in std_logic_vector(14 downto 0); 
+        port (DataInA : in std_logic_vector(15 downto 0); 
+        DataInB : in std_logic_vector(7 downto 0); 
         AddressA : in std_logic_vector(9 downto 0); 
-        AddressB : in std_logic_vector(9 downto 0); ClockA: in std_logic; 
-        ClockB: in std_logic; ClockEnA: in std_logic; 
-        ClockEnB: in std_logic; WrA: in std_logic; WrB: in std_logic; 
-        ResetA: in std_logic; ResetB: in std_logic; 
-        QA : out std_logic_vector(14 downto 0); 
-        QB : out std_logic_vector(14 downto 0)
+        AddressB : in std_logic_vector(10 downto 0); 
+        ClockA: in std_logic; ClockB: in std_logic; 
+        ClockEnA: in std_logic; ClockEnB: in std_logic; 
+        WrA: in std_logic; WrB: in std_logic; ResetA: in std_logic; 
+        ResetB: in std_logic; QA : out std_logic_vector(15 downto 0); 
+        QB : out std_logic_vector(7 downto 0)
     );
     end component;
 
-    signal DataInA : std_logic_vector(14 downto 0) := (others => '0');
-    signal DataInB : std_logic_vector(14 downto 0) := (others => '0');
+    signal DataInA : std_logic_vector(15 downto 0) := (others => '0');
+    signal DataInB : std_logic_vector(7 downto 0) := (others => '0');
     signal AddressA : std_logic_vector(9 downto 0) := (others => '0');
-    signal AddressB : std_logic_vector(9 downto 0) := (others => '0');
+    signal AddressB : std_logic_vector(10 downto 0) := (others => '0');
     signal ClockA: std_logic := '0';
     signal ClockB: std_logic := '0';
     signal ClockEnA: std_logic := '0';
@@ -38,8 +38,8 @@ architecture test of tb is
     signal WrB: std_logic := '0';
     signal ResetA: std_logic := '0';
     signal ResetB: std_logic := '0';
-    signal QA : std_logic_vector(14 downto 0);
-    signal QB : std_logic_vector(14 downto 0);
+    signal QA : std_logic_vector(15 downto 0);
+    signal QB : std_logic_vector(7 downto 0);
 begin
     u1 : ROM
         port map (DataInA => DataInA, DataInB => DataInB, AddressA => AddressA, 
@@ -104,7 +104,7 @@ begin
 
     ClockA <= not ClockA after 5.00 ns;
 
-    ClockB <= not ClockB after 5.00 ns;
+    ClockB <= not ClockB after 10.00 ns;
 
     process
 
@@ -149,7 +149,7 @@ begin
       for i in 0 to 1027 loop
         wait until ClockA'event and ClockA = '1';
       end loop;
-      for i in 0 to 1027 loop
+      for i in 0 to 2051 loop
         wait until ClockB'event and ClockB = '1';
         WrB <= '1' after 1 ns;
       end loop;

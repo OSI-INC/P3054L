@@ -92,6 +92,12 @@
 -- yet. Our prototype code is 266 instructions. Max MCU clock
 -- speed is 16 MHz at VCC = 1.14 V. Compiled size 596 LUTs.
 
+-- V2.12 [01-DEC-26] Rearrange the shared memory as 1024 
+-- sixteen-bit locations for instruction and 2048 eight-bit
+-- locations for process memory. Now we have the top 128 
+-- locations of instruction memory being used as 256 locations
+-- of process memory.
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -675,28 +681,35 @@ begin
 		NADC4 <= to_std_logic(not (ADCCS and (sd_addr = x4_addr)));
 	end process;
 
--- Software Dispatcher Memory. This dual-port memory combines
--- instruction and process memory. The first 896 locations are
--- read-only instruction memory. The top 128 locations are
--- the dispatcher's process RAM. These 128 bytes appear in
--- the dispatcher's process memopry twice: once from 0x300 to-- 0x37F and again from 0x380 to 0x3FF.
-	Dispatcher_ROM : entity ROM
+-- The Software Memory is a dual-port RAM that combines both
+-- instruction and process memory into one for the use of 
+-- the RMC5 microcontroller that provides the functions of-- our Software Dispatcher. The memory is arranged as 
+-- sixteen-bit words for instructions and eight-bit words 
+-- for process. We dedicate the top 128 locations of
+-- instruction memory, which are the top 256 locations of
+-- the process memory, to act as process RAM. All lower
+-- instruction locations are for program memory. We note,
+-- however that it is possible to load programs into the
+-- process RAM and run them, because the RMC5 program 
+-- counter has access to the entire memory.
+	Software_Memory : entity ROM
 		port map (
-			AddressA => prog_cntr(mcu_addr_len-1 downto 0),
+			AddressA => prog_cntr,
 			ClockA => ICK,
 			ClockEnA => '1',
 			DataInA => (others => '0'),
 			ResetA => '0',
 			WrA => '0',
-			QA => prog_data,
-			AddressB => "111" & mcu_addr(6 downto 0),
+			QA(15 downto 11) => prog_data(14 downto 10),
+			QA(10) => open,
+			QA(9 downto 0) => prog_data(9 downto 0),
+			AddressB => "111" & mcu_addr(7 downto 0),
 			ClockB => not ICK,
 			ClockEnB => '1',
-			DataInB => "0000000" & mcu_data_out,
+			DataInB => mcu_data_out,
 			ResetB => '0',
 			WrB => RAMWR,
-			QB(7 downto 0) => ram_data,
-			QB(14 downto 8) => open	
+			QB => ram_data
 		);
 	
 -- The Software Dispatcher is a microcontroller that performs several
