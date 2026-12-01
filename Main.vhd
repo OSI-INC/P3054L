@@ -96,7 +96,8 @@
 -- sixteen-bit locations for instruction and 2048 eight-bit
 -- locations for process memory. Now we have the top 128 
 -- locations of instruction memory being used as 256 locations
--- of process memory.
+-- of process memory. Add byte-wise shifting from the 
+-- Software Dispatcher into the Sample Register.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -151,7 +152,7 @@ architecture behavior of main is
 	attribute syn_keep of RESET : signal is true;
 	attribute nomerge of RESET : signal is "";
 	signal SFLAG, STDBY : std_logic;
-	signal REBOOT : boolean := false;
+	signal BOOT : boolean := false;
 	
 -- Boot-Up Signals
 	constant BOOTRQ : boolean := true;
@@ -196,11 +197,11 @@ architecture behavior of main is
 		ADCCS, -- ADC Chip Select
 		ADCRQ, -- Request ADC Read
 		ADCACK, -- Acknowledge ADC Read
-		ADCSHSD -- ADC Reader Shift Sample Data
+		ADCSHSR -- ADC Reader Shift Sample Register
 		: boolean := false;
 	signal ADCWRSM, -- ADC Reader Write to Sample Memory
-		ADCBIT, -- ADC Bit for Sample Data
-		ADCADD -- ADC Reader Request Addition
+		ADCBIT, -- ADC Bit for Sample Register
+		ADCADD -- ADC Reader Accumulator Addition
 		: std_logic;
 	signal adc_shift : natural range 0 to 7; -- ADC sample left shift.
 
@@ -261,9 +262,6 @@ architecture behavior of main is
 	constant mmu_sr    : natural := 16#02#; -- Status Register
 	constant mmu_i2cin : natural := 16#03#; -- I2C Input Data
 
--- MKU Write Registers, Group Zero.
-	constant mmu_sdbyte : natural := 16#08#; -- Sample Data Byte
-
 -- MMU Write Registers, Group One.
 	constant mmu_dack  : natural := 16#11#; -- Dispatch Acknowledge Bits
 	constant mmu_sacc  : natural := 16#12#; -- Sample Accumulator Control
@@ -277,7 +275,7 @@ architecture behavior of main is
 	constant mmu_fck   : natural := 16#28#; -- Fast Clock Mask
 
 -- MMU Write Registers, Group Three.
-	constant mmu_dfr   : natural := 16#41#; -- Diagnostic Flags
+	constant mmu_srlb  : natural := 16#41#; -- Sample Register Load Byte
 	constant mmu_rst   : natural := 16#42#; -- Software Reset
 	constant mmu_acfg  : natural := 16#44#; -- Amplifier Configuration
 	constant mmu_led   : natural := 16#48#; -- Lamp Control
@@ -298,7 +296,7 @@ architecture behavior of main is
 	signal mcu_data_out, mcu_data_in, ram_data : byte_type;
 	signal WDS : boolean;
 	signal RAMWR : std_logic;
-	signal df_reg : nibble_type;
+	signal MCUTP : std_logic; -- Microcontroller Test Point
 	signal MCULED, MCUMSR, MCUDC : std_logic;
 
 -- Software Dispatcher
@@ -306,19 +304,19 @@ architecture behavior of main is
 		TDACK, -- Telemetry Dispatcher Acknowledge
 		SRRQ, -- Sensor Reader Request
 		SRACK, -- Sensor Reader Acknowledge
-		SDSHSD, -- Software Dispatcher Shift Sample Data
-		SDSHSR, -- Software Dispatcher Shift Sample Register by Byte
+		SDSHSR, -- Software Dispatcher Shift Sample Register
+		SDLDSR, -- Software Dispatcher Load Sample Register
 		IRQ, -- Interrupt Request
 		ISRV, -- Interrupt Service
 		IRQRST -- Interrupt Request Reset
 		: boolean := false;
 	signal SDWRSM, -- Software Dispatcher Write to Sample Memory
-		SDBIT, -- Software Dispatcher Bit for Sample Data
-		SDADD, -- Software Dispatcher Requests Addition
+		SDBIT, -- Software Dispatcher Bit for Sample Register
+		SDADD, -- Software Dispatcher Accumulator Addition
 		SDRSTACC -- Software Dispatcher Reset Accumulator
 		: std_logic;
 	signal sd_addr : smem_addr_type; -- Software Dispatcher Sample Select
-	signal sd_byte : byte_type;
+	signal srlb_byte : byte_type; -- Sample Register Load Buyte
 
 -- Message Transmission.
 	signal TXRQ, -- Transmit Request
@@ -392,7 +390,7 @@ begin
 		if falling_edge(RCK) then
 			CLRFLAG <= to_std_logic(state = clr_state);
 			USERSTDBY <= to_std_logic(state >= stdby_state);
-			RESET <= to_std_logic((state < end_state) or REBOOT);
+			RESET <= to_std_logic((state < end_state) or BOOT);
 			LV <= to_std_logic(state = end_state);
 
 			if (state < stdby_state) then state := state + 1;
@@ -537,15 +535,15 @@ begin
 	Sample_Register : process (all) is
 	begin
 		if falling_edge(FCK) then
-			if SDSHSR and (PCKS = '1') then
+			if SDLDSR and (PCKS = '1') then
 				sample_data(17 downto 10) <= sample_data(9 downto 2);
-				sample_data(9 downto 2) <= sd_byte;
+				sample_data(9 downto 2) <= srlb_byte;
 				sample_data(1 downto 0) <= "00";
-			elsif ADCSHSD or (SDSHSD and (PCKS = '1')) then
+			elsif ADCSHSR or (SDSHSR and (PCKS = '1')) then
 				sample_data(17 downto 1) <= sample_data(16 downto 0);
 				sample_data(0) <=
-					(ADCBIT and to_std_logic(ADCSHSD))
-					or (SDBIT and to_std_logic(SDSHSD));
+					(ADCBIT and to_std_logic(ADCSHSR))
+					or (SDBIT and to_std_logic(SDSHSR));
 			end if;
 		end if;
 	end process;	
@@ -573,7 +571,7 @@ begin
 -- When ADCCAL is not set, the reader performs a fourteen-bit 
 -- sample read. To prepare for these bits, the reader shifts four 
 -- leading zeros into the sample data register by asserting 
--- ADCSHSD and assigning ADCBIT. The fourteen ADC bits follow, 
+-- ADCSHSR and assigning ADCBIT. The fourteen ADC bits follow, 
 -- and then zero to four more zeros as directed by adc_shift. The 
 -- reader asserts ACCADD and ADCSMWR to accumulate and store.
 	ADC_Reader : process (all) is
@@ -589,7 +587,7 @@ begin
 			ADCADD <= '0';
 			ADCWRSM <= '0';
 			ADCBIT <= '0';
-			ADCSHSD <= false;
+			ADCSHSR <= false;
 			ADCACK <= false;
 			transmit_shift <= (others => '1');
 
@@ -621,28 +619,28 @@ begin
 			end if;
 			
 			-- By default, we do not shift the sample data.
-			ADCSHSD <= false;
+			ADCSHSR <= false;
 			
 			-- Load a zero when moving out of state zero with
 			-- the assertion of ADCRD.
 			if (state = 0) then
 				ADCBIT <= '0';
 				if (ADCRQ xor ADCACK) then
-					ADCSHSD <= true;
+					ADCSHSR <= true;
 				end if;		
 			end if;
 
 			-- Load three more zeros into the sample data word.
 			if (state >= 1) and (state <= 3) then
 				ADCBIT <= '0';
-				ADCSHSD <= true;
+				ADCSHSR <= true;
 			end if;
 				
 			-- Read fourteen data bits.
 			if (state >= 4) and (state <= 30)
 				and ((state mod 2) = 0) then
 				ADCBIT <= SDO;
-				ADCSHSD <= true;
+				ADCSHSR <= true;
 			end if;
 
 			-- Programmable left shift, zero to four places.
@@ -651,7 +649,7 @@ begin
 				or ((state = 36) and (adc_shift >= 3))
 				or ((state = 38) and (adc_shift >= 4)) then
 				ADCBIT <= '0';
-				ADCSHSD <= true;
+				ADCSHSR <= true;
 			end if;
 
 			-- Shared SCK generation for normal and calibration reads.
@@ -842,7 +840,6 @@ begin
 		-- the rising edge of PCK. We use RESET to clear some registers and 
 		-- signals, but not all.
 		if (RESET = '1') then
-			df_reg <= (others => '0');
 			TDACK <= false;
 			BOOTACK <= false;
 			CMDACK <= false;
@@ -851,9 +848,9 @@ begin
 			ADCCAL <= false;
 			TXRQ <= false;
 			SDWRSM <= '0';
-			SDSHSR <= false;
 			SDRSTACC <= '0';
-			SDSHSD <= false;
+			SDSHSR <= false;
+			SDLDSR <= false;
 			SDADD <= '0';
 			SDBIT <= '0';
 			adc_shift <= 4;
@@ -861,18 +858,19 @@ begin
 			SCL <= '1';
 			rf_calib <= default_rf_calib;
 			fck_mask <= default_fck_mask;
-			REBOOT <= false;
+			BOOT <= false;
 			MCULED <= '0';
 			MCUMSR <= '0';
 			MCUDC <= '0';
+			MCUTP <= '1';
 			IRQRST <= true;
 			CMF <= false;
 		elsif rising_edge(PCK) then
-			REBOOT <= false;
+			BOOT <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
-			SDSHSD <= false;
 			SDSHSR <= false;
+			SDLDSR <= false;
 			SDADD <= '0';
 			IRQRST <= false;
 			if (full_addr >= mmu_ctrl_bot) and (full_addr <= mmu_ctrl_top) then
@@ -913,18 +911,6 @@ begin
 							i2c_in(0) <= SDA;
 						end if;
 
-					-- Write-Only Register Group Zero. Selected whenever address
-					-- bits A4-A7 are all zero.
-					if (mcu_addr(6 downto 4) = "000") then
-					
-						-- The sample register byte shift location. Canonical offset
-						-- mmu_sdbyte.
-						if (mcu_addr(3) = '1') then
-							sd_byte <= mcu_data_out;
-							SDSHSR <= true;
-						end if;
-					end if;	
-
 					-- Write-Only Register Group One. Selected whenever address bit 
 					-- A4 is HI and bit A7 is LO.
 					else
@@ -959,23 +945,22 @@ begin
 							if (mcu_addr(1) = '1') then
 								SDRSTACC <= mcu_data_out(0);					
 								SDWRSM <= mcu_data_out(1);
-								SDSHSD <= (mcu_data_out(2) = '1');
+								SDSHSR <= (mcu_data_out(2) = '1');
 								SDADD <= mcu_data_out(3);
 								SDBIT <= mcu_data_out(4);
 							end if;
 							
-							-- The command memory portal, the write-only side of a
-							-- read-write register. We use bit zero to set the 
-							-- Command Memory Full flag, which indicates to the
-							-- Command Processor that it must abandon command 
-							-- reception. Offset mmu_cmp.
+							-- The command memory portal, write-only side. We use 
+							-- bit zero to set the Command Memory Full flag, which 
+							-- indicates to the Command Processor that it must 
+							-- abandon command reception. Offset mmu_cmp.
 							if (mcu_addr(2) = '1') then
 								CMF <= (mcu_data_out(0) = '1');
 							end if;
 							
-							-- The sample memory address register. Selects one of
-							-- the sample memory locations for output and
-							-- accumulation. Canonical offset mmu_saddr.
+							-- The sample memory address register. Selects a sample
+							-- memory locations for accumulation and output. Canonical 
+							-- offset mmu_saddr.
 							if (mcu_addr(3) = '1') then
 								sd_addr <= mcu_data_out(smem_addr_len-1 downto 0);
 							end if;
@@ -985,9 +970,9 @@ begin
 						-- A5 is HI and bit A7 is LO.
 						if (mcu_addr(5) = '1') then
 						
-							-- The number of left-shifts to apply to incoming fourteen-
-							-- bit ADC samples before accumulation in the sample memory.
-							-- Canonical offset mmu_shift.
+							-- The number of left-shifts the ADC Reader shopuld apply to 
+							-- incoming fourteen-bit ADC samples before accumulation in 
+							-- the sample memory. Canonical offset mmu_shift.
 							if (mcu_addr(0) = '1') then
 								adc_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
 								ADCCAL <= (mcu_data_out(7) = '1');
@@ -1016,18 +1001,22 @@ begin
 						-- A6 is HI and bit A7 is LO.
 						if (mcu_addr(6) = '1') then
 						
-							-- The diagnostic flag register. A way of bringing test 
-							-- signals out from the microcontroller processes to device
-							-- pins for debugging and calibration. Canonical offset
-							-- mmu_dfr.
-							if (mcu_addr(0) = '1') then
-								df_reg <= mcu_data_out(3 downto 0);
+							-- The sample register load byte location. A byte written to
+							-- this location will be shifted into the sample register.
+							-- Canonical offset mmu_srl.
+							if (mcu_addr(3) = '1') then
+								srlb_byte <= mcu_data_out;
+								SDLDSR <= true;
 							end if;
 							
-							-- Software-generated reboot register. Any write to this 
-							-- register causes a reboot. Canonical offset mmu_rst.
+							-- Software-generated reset register. Writing to bit zero
+							-- causes the BOOT to be asserted, which will cause RESET
+							-- to be asserted. We also include in this location the
+							-- microcontroller test point signal, which we can use for
+							-- debugging the firmware. Canonical offset mmu_rst.
 							if (mcu_addr(1) = '1') then
-								REBOOT <= true;
+								BOOT <= (mcu_data_out(0) = '1');
+								MCUTP <= mcu_data_out(1);
 							end if;
 							
 							-- Amplifier control register. Sets AC/DC coupling and 

@@ -70,7 +70,10 @@ const cmd_buff_ptr   0x10
 ; Boot and Interrupt Vectors.
 ; -----------------------------------------------
 
+start_sp:
 	jp boot
+	
+interrupt_sp:
 	jp interrupt
 
 ; -----------------------------------------------
@@ -102,7 +105,6 @@ sample_load16:
     ld (mmu_sacc),A
     ret
 
-
 ; Load a twelve-bit sample from B:C into the eighteen-bit
 ; Sample Register, left justified. Ignore upper nibble of B.
 
@@ -130,7 +132,6 @@ sample_load12:
     ld (mmu_sacc),A
     ret
 
-
 ; Shift reg_E bits from A into the Sample Register,
 ; most significant bit first.
 
@@ -148,9 +149,29 @@ sample_shift_bit:
     ld A,(reg_D)
     jp nz,sample_shift
     ret
+    
+; Copy the Sample Register into the selected Sample Memory
+; location, replacing the previous contents. Modifies A, 
+; preserves F.
 
+sample_store:
+    ld A,(0x01)
+    ld (mmu_sacc),A
+    ld A,(0x02)
+    ld (mmu_sacc),A
+
+; Add the Sample Register to the selected Sample Memory
+; location and store the sum. Modifies A, preserves F.
+
+sample_accumulate:
+    ld A,(0x08)
+    ld (mmu_sacc),A
+    ld A,(0x02)
+    ld (mmu_sacc),A
+    ret
+    
 ; -----------------------------------------------
-; Interrupt routine.
+; Interrupt Service Routine.
 ; -----------------------------------------------
 
 ; The interrupt routine manages incoming command bytes
@@ -308,26 +329,16 @@ adc_calib_wait:
 	ld (mmu_led),A
 	clri
 	jp main
-
+	
 ; -----------------------------------------------
-; Main Program
+; Telemetry Dispatcher
 ; -----------------------------------------------
-
-; The main program operates as a polling loop.
-
-main:
-
-; Check the Telemetry Dispatch Request.
-
-check_dispatch:
-	ld A,(mmu_drq)
-	and A,(0x01)
-	jp z,check_srd
 
 ; Select sample memory location zero for X1, 
 ; set the channel number, and start the 
 ; transmission.
 
+telemetry_dispatcher:
 	ld A,(0x00)
 	ld (mmu_saddr),A
 	ld A,(1)
@@ -344,7 +355,7 @@ tx_wait:
 
 ; Reset sample accumulator and write a zero to the
 ; sample memory location. Acknowledge the dispatch 
-; request.
+; request and return.
 
 	ld A,(0x01)
 	ld (mmu_sacc),A
@@ -352,46 +363,16 @@ tx_wait:
 	ld (mmu_sacc),A
 	ld A,(0x01)
 	ld (mmu_dack),A
+	ret
 
-; Check for Sensor Read Request.
-
-check_srd:
-	ld A,(mmu_drq)
-	and A,(0x08)
-	jp z,check_cmd
-
-; Set sample address to zero for X1, set the 
-; shift count, initiate conversion.
-
-	ld A,(0)
-	ld (mmu_saddr),A
-	ld A,(4)
-	ld (mmu_shift),A
-	ld A,(0x10)
-	ld (mmu_dack),A
-
-; Wait for conversion and storage to complete.
-
-srd_wait:
-	ld A,(mmu_drq)
-	and A,(0x10)
-	jp nz,srd_wait
-
-; Acknowledge the sensor read request.
-
-	ld A,(0x08)
-	ld (mmu_dack),A
-
-; Check for a command processing request.
-
-check_cmd:
-	ld A,(mmu_drq)
-	and A,(0x02)
-	jp z,main_done
+; -----------------------------------------------
+; Command Interpreter
+; -----------------------------------------------
 
 ; Load IX with a pointer to the first byte in 
 ; the command memory. 
 
+command_interpreter:
 	ld A,(cmd_buff_ptr)
 	push A
 	pop IX
@@ -423,16 +404,77 @@ check_cmd:
 	inc IX
 	ld (mmu_fck),A
 
-; Acknowledge the command processing request.
+; Acknowledge the command processing request and
+; return.
 
 cmd_done:
 	ld A,(0)
 	ld (cmd_cnt),A
 	ld A,(0x02)
 	ld (mmu_dack),A
+	ret
+	
+; -----------------------------------------------
+; Sensor Reader
+; -----------------------------------------------
+
+; Set sample address to zero for X1, set the shift 
+; count, initiate conversion.
+
+sensor_reader:
+	ld A,(0)
+	ld (mmu_saddr),A
+	ld A,(4)
+	ld (mmu_shift),A
+	ld A,(0x10)
+	ld (mmu_dack),A
+
+; Wait for conversion and storage to complete.
+
+srd_wait:
+	ld A,(mmu_drq)
+	and A,(0x10)
+	jp nz,srd_wait
+
+; Acknowledge the sensor read request.
+
+	ld A,(0x08)
+	ld (mmu_dack),A
+	ret
+	
+; -----------------------------------------------
+; Main Program
+; -----------------------------------------------
+
+; The main program operates as a polling loop.
+
+main:
+
+; Check for a telemetry dispatch request.
+
+check_dispatch:
+	ld A,(mmu_drq)
+	and A,(0x01)
+	jp z,check_srd
+	call telemetry_dispatcher
+
+; Check for a sensor read request.
+
+check_srd:
+	ld A,(mmu_drq)
+	and A,(0x08)
+	jp z,check_cmd
+	call sensor_reader
+
+; Check for a command interpreter request.
+
+check_cmd:
+	ld A,(mmu_drq)
+	and A,(0x02)
+	jp z,main_done
+	call command_interpreter
 
 main_done:
-
-jp main
+	jp main
 
 
