@@ -126,10 +126,12 @@ entity main is
 		xdac -- Transmit DAC Output, to set data transmit frequency
 		: out std_logic_vector(4 downto 0));
 	
-	-- Calibration Constants
+	-- Calibration Constants. We guess at the best value for the 
+	-- radio-frequency calibration and we choose the fast clock
+	-- mask that gives us the slowest possible clock.
 	constant default_rf_calib : natural := 6;
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
-	constant default_fck_mask : fck_mask_type := x"10";
+	constant default_fck_mask : fck_mask_type := x"80";
 end;
 
 architecture behavior of main is
