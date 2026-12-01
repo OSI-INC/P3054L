@@ -207,6 +207,7 @@ architecture behavior of main is
 	constant mcu_sp_len : positive := 4;
 	constant mcu_opcode_len : positive := 5;
 	constant mcu_instr_len : positive := mcu_addr_len + mcu_opcode_len;
+	constant mem_instr_len : positive := 16;
 
 -- Memory Map Constants, sizes and base addresses.
 	constant mmu_const_bot : natural := 16#0000#;
@@ -217,7 +218,6 @@ architecture behavior of main is
 	constant mmu_ctrl_top  : natural := 16#02FF#;
 	constant mmu_ram_bot   : natural := 16#0300#;
 	constant mmu_ram_top   : natural := 16#03FF#;
-	constant mmu_ram_len   : positive := 5;
 	
 -- Our assignment of addresses to control registers is designed
 -- to simplify the selection of registers by the Memory Management
@@ -700,9 +700,10 @@ begin
 			DataInA => (others => '0'),
 			ResetA => '0',
 			WrA => '0',
-			QA(15 downto 11) => prog_data(14 downto 10),
-			QA(10) => open,
-			QA(9 downto 0) => prog_data(9 downto 0),
+			QA(mem_instr_len-1 downto mem_instr_len-mcu_opcode_len) => 
+				prog_data(mcu_instr_len-1 downto mcu_instr_len-mcu_opcode_len),
+			QA(mem_instr_len-mcu_opcode_len-1 downto mcu_addr_len) => open,
+			QA(mcu_addr_len-1 downto 0) => prog_data(mcu_addr_len-1 downto 0),
 			AddressB => "111" & mcu_addr(7 downto 0),
 			ClockB => not ICK,
 			ClockEnB => '1',
