@@ -98,7 +98,7 @@
 -- locations of instruction memory being used as 256 locations
 -- of process memory. Add byte-wise shifting from the 
 -- Software Dispatcher into the Sample Register. Reduce
--- diagnostic flags to one test point.
+-- diagnostic flags to one test point. Remove boot handshake.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -131,9 +131,9 @@ entity main is
 	-- Calibration Constants. We guess at the best value for the 
 	-- radio-frequency calibration and we choose the fast clock
 	-- mask that gives us the slowest possible clock.
-	constant default_rf_calib : natural := 6;
+	constant default_rf_calib : natural := 5;
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
-	constant default_fck_mask : fck_mask_type := x"80";
+	constant default_fck_mask : fck_mask_type := x"10";
 	constant fck_num_gates : natural := 26;
 end;
 

@@ -52,10 +52,12 @@ const reg_L     0x0305
 const scr_0     0x0306
 const scr_1     0x0307
 
-; Buffers And Counters
+; Buffers and counters
 
 const cmd_cnt   0x0308
-const cmd_buff  0x0310
+const tmp_mth   0x0309
+const tmp_mtl   0x030A
+const cmd_buff  0x0320
 
 ; Pointers For Use With IX
 
@@ -104,6 +106,7 @@ const tmp_oneh       0x0C ; One-shot measurement, MSB
 const tmp_onel       0x00 ; One-shot measurement, LSB
 const tmp_fasth      0x00 ; Fast measurement, MSB
 const tmp_fastl      0x00 ; Fast measurement, LSB
+const tmp_mpd        0x04 ; Measurement Period, x250 ms
 
 ; Mathematical Constants
 
@@ -129,10 +132,15 @@ include "I2C.asm"
 ; Sample Register Write Routines
 ; -----------------------------------------------
 
-; Load a signed twelve-bit measurement from B:C into
-; the top twelve bits of the Sample Register, with
-; the bottom six bits zero. Convert to offset binary.
-; Modifies A, F, B, C and E.
+; The four routines below are one routine with four
+; entry points. Assume that they modify A, F, reg_B,
+; reg_C, and reg_E. The routines assume that the 
+; sample memory address has been assigned correctly.
+
+; Receive a signed 12-bit measurement in reg_B:reg_C.
+; Convert to offset binary, load into the top 12 bits 
+; of the 18-bit Sample Register, and set the bottom 
+; 6 bits of the Sample Register to zero.
 
 sample_load12:
     ld A,(4)
@@ -150,10 +158,10 @@ sample_align12:
     ld (reg_E),A
     jp nz,sample_align12
 
-; Load a signed sixteen-bit measurement from B:C into
-; the top sixteen bits of the Sample Register, with
-; the bottom two bits zero. Convert to offset binary.
-; Modifies A and F. Preserves B and C.
+; Receive a signed 16-bit measurement in reg_B:reg_C.
+; Convert to offset binary, load into the top 16 bits
+; of the 18-bit sample register, and set the bottom 
+; two bits to zero.
 
 sample_load16:
     ld A,(reg_B)
@@ -185,7 +193,11 @@ sample_accumulate:
 ; TMP117 Read and Write Routines
 ; -----------------------------------------------
 
-temperature_read:
+; Read one sixteen-bit temperature measurement from
+; the temperature sensor. Leave the HI byte in reg_B
+; and the LO byte in rec_C.
+
+tmp_read:
     ld A,(tmp_addr)
     ld (reg_H),A
     ld A,(tmp_treg)
@@ -202,6 +214,27 @@ temperature_read:
     ld (reg_C),A
     ret
     
+; Configure the TMP117 for one-shot measurement. After one 
+; conversion, the sensor enters shutdown.
+
+tmp_measure:
+	ld A,(tmp_addr)
+	ld (reg_H),A
+	ld A,(tmp_creg)
+	ld (reg_L),A
+	ld A,(tmp_oneh)
+	ld (scr_0),A
+	ld A,(tmp_onel)
+	ld (scr_1),A
+	ld A,(2)
+	ld (reg_C),A
+	ld A,(scr_0_ptr)
+	push A
+	pop IX
+	call i2c_wr
+	ld A,(0)
+	ret
+	
 ; -----------------------------------------------
 ; Interrupt Service Routine.
 ; -----------------------------------------------
@@ -331,24 +364,13 @@ adc_calib_wait:
 	sub A,(num_adcs)
 	jp nz,adc_calib_loop
 
-; Configure the TMP117 for one-shot measurement. After one 
-; conversion, the sensor enters shutdown.
+; Configure the accelerometer and temperature sensor.
 
-	ld A,(tmp_addr)
-	ld (reg_H),A
-	ld A,(tmp_creg)
-	ld (reg_L),A
-	ld A,(tmp_oneh)
-	ld (scr_0),A
-	ld A,(tmp_onel)
-	ld (scr_1),A
-	ld A,(2)
-	ld (reg_C),A
-	ld A,(scr_0_ptr)
-	push A
-	pop IX
-	call i2c_wr
+	call tmp_measure
+	ld A,(tmp_mpd)
+	ld (tmp_mth),A
 	ld A,(0)
+	ld (tmp_mtl),A
 
 ; Turn off the LED, enable interrupts, and jump to main program.
 
@@ -361,9 +383,18 @@ adc_calib_wait:
 ; Telemetry Dispatcher
 ; -----------------------------------------------
 
-; Select sample memory location zero for X1, 
-; set the channel number, and start the 
-; transmission.
+; The tx_wait routine we use whenever we wait for a telemetry
+; message transmission to complete. The routine modifies A
+; and F.
+
+tx_wait:
+	ld A,(mmu_drq)
+	and A,(tx_mask)
+	jp nz,tx_wait
+	ret
+
+; Select sample memory location zero for X1, set the channel 
+; number, and start the transmission.
 
 telemetry_dispatcher:
 	ld A,(0x00)
@@ -372,22 +403,27 @@ telemetry_dispatcher:
 	ld (mmu_xch),A
 	ld A,(tx_mask)
 	ld (mmu_dack),A
-
-; Wait for transmission to complete.
-
-tx_wait:
-	ld A,(mmu_drq)
-	and A,(tx_mask)
-	jp nz,tx_wait
-
+	call tx_wait
+	
 ; Reset sample accumulator and write a zero to the
-; sample memory location. Acknowledge the dispatch 
-; request and return.
+; sample memory location.
 
 	ld A,(sdrstacc_mask)
 	ld (mmu_sacc),A
 	ld A,(sdwrsm_mask)
 	ld (mmu_sacc),A
+
+; Transmit temperature measurement at location five.
+
+	ld A,(0x05)
+	ld (mmu_saddr),A
+	ld A,(9)
+	ld (mmu_xch),A
+	ld A,(tx_mask)
+	ld (mmu_dack),A
+	call tx_wait
+		
+; Acknowledge the dispatch request and return.
 	ld A,(td_mask)
 	ld (mmu_dack),A
 	ret
@@ -462,6 +498,25 @@ srd_wait:
 	ld A,(mmu_drq)
 	and A,(adc_mask)
 	jp nz,srd_wait
+	
+; Read the TMP117 and load into sample memory address
+; five.
+	
+	ld A,(tmp_mtl)
+	sub A,(1)
+	ld (tmp_mtl),A
+	ld A,(tmp_mth)
+	sbc A,(0)
+	ld (tmp_mth),A
+	jp nz,tmp_skip
+	ld A,(tmp_mpd)
+	ld (tmp_mth),A
+	ld A,(0x05)
+	ld (mmu_saddr),A
+	call tmp_read
+	call sample_load16
+	call tmp_measure
+tmp_skip:
 
 ; Acknowledge the sensor read request.
 
