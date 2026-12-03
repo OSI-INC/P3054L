@@ -205,7 +205,7 @@ architecture behavior of main is
 		: std_logic;
 	signal adc_shift : natural range 0 to 7; -- ADC sample left shift.
 
--- Configuration of RMC5 Microcontroller.
+-- Configuration of RMC5 Microcontroller and its memory.
 	constant mcu_addr_len : positive := 11; -- 2**11 instructions and bytes
 	constant mcu_sp_len : positive := 4; -- Stack height 2**4
 	constant mcu_opcode_len : positive := 5; -- Fixed for RMC5
@@ -214,16 +214,19 @@ architecture behavior of main is
 	constant mem_dataA_width : positive := 16; -- sixteen-bit instructinos
 	constant mem_addrB_len : positive := 11; -- 2**11 bytes
 	constant mem_dataB_width : positive := 8; -- eight-bit data
-
--- Memory Map Constants, sizes and base addresses.
+	signal mem_instr : std_logic_vector(mem_dataA_width-1 downto 0);
+	
+-- Memory Map Constants, sizes and base addresses. We always place the RAM
+-- space of an RMC5 in the top 256 bytes of its process memory. This 
+-- arrangement is required by its index pointer implementation.
 	constant mmu_const_bot : natural := 16#0000#;
 	constant mmu_const_top : natural := 16#00FF#;
 	constant mmu_free_bot  : natural := 16#0100#;
 	constant mmu_free_top  : natural := 16#01FF#;
 	constant mmu_ctrl_bot  : natural := 16#0200#;
 	constant mmu_ctrl_top  : natural := 16#02FF#;
-	constant mmu_ram_bot   : natural := 16#0300#;
-	constant mmu_ram_top   : natural := 16#03FF#;
+	constant mmu_ram_bot   : natural := 2**mcu_addr_len-256;
+	constant mmu_ram_top   : natural := 2**mcu_addr_len-1;
 	
 -- Our assignment of addresses to control registers is designed
 -- to simplify the selection of registers by the Memory Management
@@ -706,7 +709,7 @@ begin
 			DataInA => (others => '0'),
 			ResetA => '0',
 			WrA => '0',
-			QA => prog_data,
+			QA => mem_instr,
 			AddressB => 
 				(mem_addrB_len-1 downto 8 => '1') 
 				& mcu_addr(7 downto 0),
@@ -717,7 +720,10 @@ begin
 			WrB => RAMWR,
 			QB => ram_data
 		);
-	
+	prog_data <=
+		mem_instr(mem_dataA_width-1 downto mem_dataA_width-mcu_opcode_len)
+		& mem_instr(mcu_addr_len-1 downto 0);	
+		
 -- The Software Dispatcher is a microcontroller that performs several
 -- tasks in response to flags set by the Telemetry Scheduler, Command
 -- Receiver, and Power-Up processes. The MCU runs off the Processor 
@@ -828,6 +834,9 @@ begin
 		when mmu_ram_bot to mmu_ram_top =>
 			mcu_data_in <= ram_data;
 			RAMWR <= to_std_logic(WDS);
+			
+		when others =>
+			null;
 			
 		end case;
 		
