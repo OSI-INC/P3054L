@@ -156,6 +156,7 @@ architecture behavior of main is
 	attribute nomerge of RESET : signal is "";
 	signal SFLAG, STDBY : std_logic;
 	signal BOOT : boolean := false;
+	signal BOOTING : boolean := true;
 		
 -- Ring Oscillator, Fast Clock, and Transmit Clock. We want the 
 -- compiler to preserve the fck_mask bits or else FCK period will 
@@ -408,8 +409,10 @@ begin
 -- calibrated so that it produces FCK of 10 MHz. The Fast Clock is
 -- enabled whenever the request and acknowledgment signals of one of
 -- our acquisition or dispatch processes are not equal.
-	FCKEN <= (ADCRQ xor ADCACK) or (TDRQ xor TDACK) or (CMDRQ xor CMDACK) 
-		or (SRRQ xor SRACK) or (TXRQ xor TXACK) or (IRQ or ISRV);
+	FCKEN <= (ADCRQ xor ADCACK) or (TDRQ xor TDACK) 
+		or (CMDRQ xor CMDACK) or (SRRQ xor SRACK) 
+		or (TXRQ xor TXACK) or (IRQ or ISRV) 
+		or BOOTING;
 	Fast_Clock : entity ring_oscillator 
 		generic map (
 			num_gates => fck_num_gates
@@ -860,6 +863,7 @@ begin
 			rf_calib <= default_rf_calib;
 			fck_mask <= default_fck_mask;
 			BOOT <= false;
+			BOOTING <= true;
 			MCULED <= '0';
 			MCUMSR <= '0';
 			MCUDC <= '0';
@@ -1010,7 +1014,8 @@ begin
 							-- debugging the firmware. Canonical offset mmu_rst.
 							if (mcu_addr(1) = '1') then
 								BOOT <= (mcu_data_out(0) = '1');
-								MCUTP <= mcu_data_out(1);
+								BOOTING <= (mcu_data_out(1) = '1');
+								MCUTP <= mcu_data_out(7);
 							end if;
 							
 							-- Amplifier control register. Sets AC/DC coupling and 

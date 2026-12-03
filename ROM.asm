@@ -375,7 +375,8 @@ const irqrst_mask    0x80
 const cmf_mask       0x01
 const adccal_mask    0x80
 const boot_mask      0x01
-const tp_mask        0x02
+const booting_mask   0x02
+const tp_mask        0x80
 const dc_mask        0x01
 const msr_mask       0x02
 const led_mask       0x01
@@ -879,11 +880,14 @@ adc_calib_wait:
 	ld A,(0)
 	ld (temp_mtl),A
 
-; Turn off the LED, enable interrupts, and jump to main program.
+; Turn off the LED, enable interrupts, release the boot
+; clock enable, and jump to main program.
 
-	ld A,(0x00)
+	ld A,(0)
 	ld (mmu_led),A
 	clri
+	ld A,(tp_mask)
+	ld (mmu_rst),A
 	jp main
 	
 ; -----------------------------------------------
