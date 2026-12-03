@@ -100,6 +100,8 @@
 -- Software Dispatcher into the Sample Register. Reduce
 -- diagnostic flags to one test point. Remove boot handshake.
 
+-- V2.13 [02-DEC-26]
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
@@ -179,7 +181,8 @@ architecture behavior of main is
 	constant x4_addr   : smem_addr_type := "0011";
 
 -- Sample Memory Signals
-	subtype smem_data_type is std_logic_vector(17 downto 0);
+	constant smem_width : positive := 18;
+	subtype smem_data_type is std_logic_vector(smem_width-1 downto 0);
 	signal smem_data : smem_data_type; -- Sample Memory Output
 	signal acc_data : smem_data_type; -- Accumulator Output
 	signal sample_data : smem_data_type; -- Accumulator Input
@@ -203,11 +206,14 @@ architecture behavior of main is
 	signal adc_shift : natural range 0 to 7; -- ADC sample left shift.
 
 -- Configuration of RMC5 Microcontroller.
-	constant mcu_addr_len : positive := 10;
-	constant mcu_sp_len : positive := 4;
-	constant mcu_opcode_len : positive := 5;
+	constant mcu_addr_len : positive := 11; -- 2**11 instructions and bytes
+	constant mcu_sp_len : positive := 4; -- Stack height 2**4
+	constant mcu_opcode_len : positive := 5; -- Fixed for RMC5
 	constant mcu_instr_len : positive := mcu_addr_len + mcu_opcode_len;
-	constant mem_instr_len : positive := 16;
+	constant mem_addrA_len : positive := 10; -- 2**10 instructions
+	constant mem_dataA_width : positive := 16; -- sixteen-bit instructinos
+	constant mem_addrB_len : positive := 11; -- 2**11 bytes
+	constant mem_dataB_width : positive := 8; -- eight-bit data
 
 -- Memory Map Constants, sizes and base addresses.
 	constant mmu_const_bot : natural := 16#0000#;
@@ -694,17 +700,16 @@ begin
 -- counter has access to the entire memory.
 	Software_Memory : entity ROM
 		port map (
-			AddressA => prog_cntr,
+			AddressA => prog_cntr(mem_addrA_len-1 downto 0),
 			ClockA => ICK,
 			ClockEnA => '1',
 			DataInA => (others => '0'),
 			ResetA => '0',
 			WrA => '0',
-			QA(mem_instr_len-1 downto mem_instr_len-mcu_opcode_len) => 
-				prog_data(mcu_instr_len-1 downto mcu_instr_len-mcu_opcode_len),
-			QA(mem_instr_len-mcu_opcode_len-1 downto mcu_addr_len) => open,
-			QA(mcu_addr_len-1 downto 0) => prog_data(mcu_addr_len-1 downto 0),
-			AddressB => "111" & mcu_addr(7 downto 0),
+			QA => prog_data,
+			AddressB => 
+				(mem_addrB_len-1 downto 8 => '1') 
+				& mcu_addr(7 downto 0),
 			ClockB => not ICK,
 			ClockEnB => '1',
 			DataInB => mcu_data_out,
