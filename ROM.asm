@@ -160,6 +160,7 @@ const dc_in      0x03CB ; X1-X3 DC-Coupled
 ; the accumulator.
 
 const x1_scfg    0x03CC ; X1 Sample Configuration
+const x1_scfg_ptr  0xCC ; X1 Sample Configuration Pointer
 const x2_scfg    0x03CD ; X2 Sample Configuration
 const x3_scfg    0x03CE ; X3 Sample Configuration
 const x4_scfg    0x03CF ; X4 Sample Configuration
@@ -180,7 +181,9 @@ const x4_scfg    0x03CF ; X4 Sample Configuration
 ; interrupt routine. 
 
 const x1_xch     0x03D0 ; X1 Transmit Channel Number
+const x1_xch_ptr   0xD0 ; X1 Transmit Channel Pointer
 const x1_xpd     0x03D1 ; X1 Transmit Period
+const x1_xpd_ptr   0xD1 ; X1 Transmit Period Pointer
 const x1_idx     0x03D2 ; X1 Transmit Index
 const x2_xch     0x03D3 ; X2 Transmit Channel Number
 const x2_xpd     0x03D4 ; X2 Transmit Period
@@ -334,8 +337,9 @@ const bma_reset    0xB6 ; For CMD, soft reset, starts reconfiguration
 const bma_sdly       10 ; Startup delay in milliseconds
 const bma_sleep    0x00 ; Sleep mode, for CONFIG0
 const bma_lpm      0x01 ; Low-Power mode, for CONFIG0
+const bma_lpm3     0x61 ; Low-power mode, OSR 3, for CONFIG0
 const bma_nm       0x02 ; Normal mode, for CONFIG0
-const bma_r2g      0xC6 ; Range +-2g, for CONFIG1
+const bma_r2g      0x06 ; Range +-2g, for CONFIG1
 const bma_r16g     0xC6 ; Range +-16g, for CONFIG1
 const bma_f1       0x00 ; Filter one, for CONFIG2
 
@@ -579,7 +583,7 @@ sample_accumulate:
     ret
 
 ; -----------------------------------------------
-; TMP117 Read and Write Routines
+; TMP117 Configuration, Read, and Write Routines
 ; -----------------------------------------------
 
 ; Read one sixteen-bit temperature measurement from
@@ -623,6 +627,68 @@ tmp_measure:
 	call i2c_wr
 	ld A,(0)
 	ret
+	
+; -----------------------------------------------
+; BMA400 Configuration Routine
+; -----------------------------------------------
+
+; Configure the BMA400 accelerometer using the
+; values in the configuration block. Perform a
+; soft reset before applying the configuration.
+;
+; Modifies A, F, B, C, H, L, IX, and scr_0.
+
+bma_config:
+	ld A,(bma_addr)
+	ld (reg_H),A
+	ld A,(1)
+	ld (reg_C),A
+
+; Perform a soft reset.
+
+	ld A,(bma_cmd)
+	ld (reg_L),A
+	ld A,(bma_reset)
+	call bma_wr_delay
+
+; Configure dynamic range and oversampling.
+
+	ld A,(bma_aconf1)
+	ld (reg_L),A
+	ld A,(acc_range)
+	call bma_wr_delay
+
+; Configure the output data filter.
+
+	ld A,(bma_aconf2)
+	ld (reg_L),A
+	ld A,(acc_rate)
+	call bma_wr_delay
+
+; Configure the power mode.
+
+	ld A,(bma_aconf0)
+	ld (reg_L),A
+	ld A,(acc_state)
+	jp bma_wr
+
+; Write one byte and wait for completion.
+
+bma_wr_delay:
+	call bma_wr
+	ld A,(bma_sdly)
+	jp delay_ms
+
+; Write A to the BMA400 register specified by L.
+; Assumes H contains the device address and C
+; contains one.
+
+bma_wr:
+	ld (scr_0),A
+	ld A,(scr_0_ptr)
+	push A
+	pop IX
+	jp i2c_wr
 	
 ; -----------------------------------------------
 ; Interrupt Service Routine.
@@ -798,6 +864,74 @@ calib_apply:
     ret
     
 ; -----------------------------------------------
+; Configuration Reader
+; -----------------------------------------------
+
+; Read the configuration block from NVM into
+; Process RAM. If the configuration key is
+; invalid, establish the default configuration.
+;
+; Modifies A, F, C, H, L, IX, and configuration RAM.
+
+configuration_reader:
+	ld A,(0x51)
+	ld (reg_H),A
+	ld A,(0)
+	ld (reg_L),A
+	ld A,(conf_len)
+	ld (reg_C),A
+	ld A,(conf_ptr)
+	push A
+	pop IX
+	call i2c_rd
+
+; Check the two bytes of the configuration key.
+
+	ld A,(conf_keyh)
+	sub A,(key_confh)
+	jp nz,conf_default
+	ld A,(conf_keyl)
+	sub A,(key_confl)
+	jp nz,conf_default
+	ret
+
+; Invalid configuration key. Establish default
+; configuration in Process RAM.
+
+conf_default:
+	ld A,(4)
+	ld (td_pd),A
+	ld (td_idx),A
+
+	ld A,(1)
+	ld (x1_xch),A
+	ld A,(1)
+	ld (x1_xpd),A
+	ld (x1_idx),A
+	ld A,(2)
+	ld (x1_scfg),A
+	
+	ld A,(9)
+	ld (temp_xch),A
+	ld A,(8)
+	ld (temp_xpd),A
+	ld (temp_idx),A
+	ld A,(8)
+	ld (temp_mpd),A
+	ld A,(0)
+	ld (temp_mth),A
+	ld (temp_mtl),A
+
+	ld A,(bma_r2g)
+	ld (acc_range),A
+	ld A,(bma_f1)
+	ld (acc_rate),A
+	ld A,(bma_lpm3)
+	ld (acc_state),A
+	
+	ret
+    
+; -----------------------------------------------
 ; Boot Program.
 ; -----------------------------------------------
 
@@ -846,40 +980,14 @@ adc_calib_wait:
 	sub A,(num_adcs)
 	jp nz,adc_calib_loop
 
-; Configure the accelerometer and temperature sensor.
-
-	call tmp_measure
-	
-; Apply Calibration.
+; Load calibration and configuration blocks. Configure the
+; TMP117 and the BMA400 sensors.
 
     call calibration_reader
-
-; Apply Configuration.
-
-	ld A,(4)
-	ld (td_pd),A
-	ld (td_idx),A
-
-	ld A,(1)
-	ld (x1_xch),A
-	ld A,(1)
-	ld (x1_xpd),A
-	ld (x1_idx),A
-	ld A,(2)
-	ld (x1_scfg),A
+	call configuration_reader
+	call tmp_measure
+	call bma_config
 	
-	ld A,(9)
-	ld (temp_xch),A
-	ld A,(4)
-	ld (temp_xpd),A
-	ld (temp_idx),A
-	ld A,(4)
-	ld (temp_mpd),A
-	ld A,(temp_mpd)
-	ld (temp_mth),A
-	ld A,(0)
-	ld (temp_mtl),A
-
 ; Turn off the LED, enable interrupts, release the boot
 ; clock enable, and jump to main program.
 
@@ -920,36 +1028,76 @@ telemetry_dispatcher:
 	ld A,(td_pd)
 	ld (td_idx),A
 	
-; Check the X1 transmission index. If it has reached zero,
-; reset it and proceed with transmission. Select sample memory 
-; location zero for X1, set the channel number, and start the 
-; transmission. Wait for transmission to complete, reset the 
-; accumulator, and load the zero output of the accumulator into 
-; the X1 sample memory.
+; Transmit accumulated analog input samples according
+; to their transmit periods. We use B for the sample
+; memory address, C for the channel number, and D for
+; the transmit period. IX traverses the configuration.
 
 td_x1:
-	ld A,(x1_idx)
-	sub A,(1)
-	ld (x1_idx),A
-	jp nz,td_x1_done
-	ld A,(x1_xpd)
-	ld (x1_idx),A
 	ld A,(sm_x1)
+	ld (reg_B),A
+	ld A,(x1_xch_ptr)
+	push A
+	pop IX
+
+td_adc_loop:
+	ld A,(IX)
+	ld (reg_C),A
+	inc IX
+	ld A,(IX)
+	ld (reg_D),A
+	inc IX
+	sub A,(0)
+	jp z,td_adc_next
+
+; Decrement the transmit index. If it reaches zero,
+; reload it with the transmit period and transmit.
+
+	ld A,(IX)
+	sub A,(1)
+	ld (IX),A
+	jp nz,td_adc_next
+	ld A,(reg_D)
+	ld (IX),A
+
+; Select sample memory and telemetry channel.
+
+	ld A,(reg_B)
 	ld (mmu_saddr),A
-	ld A,(x1_xch)
+	ld A,(reg_C)
 	ld (mmu_xch),A
+
+; Transmit the sample and wait for completion.
+
 	ld A,(tx_mask)
 	ld (mmu_dack),A
 	call tx_wait
+
+; Clear the accumulated sample.
+
 	ld A,(sdrstacc_mask)
 	ld (mmu_sacc),A
 	ld A,(sdwrsm_mask)
 	ld (mmu_sacc),A
-td_x1_done:
+
+; Advance to the next analog input.
+
+td_adc_next:
+	inc IX
+	ld A,(reg_B)
+	add A,(1)
+	ld (reg_B),A
+	sub A,(4)
+	jp nz,td_adc_loop
+
+td_adc_done:
 
 ; Transmit temperature measurement.
 
 td_temp:
+	ld A,(temp_xpd)
+	sub A,(0)
+	jp z,td_temp_done
 	ld A,(temp_idx)
 	sub A,(1)
 	ld (temp_idx),A
@@ -1119,36 +1267,75 @@ adcr_wait:
 
 sensor_reader:
 
-; Set sample address to zero for X1, set the shift 
-; count, initiate conversion and wait until it is
-; complete.
+; Read all enabled analog inputs X1-X4. We use B for the
+; sample memory address and C for the transmit period
+; pointer. A transmit period of zero disables the input.
+
+; Set up the ADC Reader loop.
 
 sd_x1:
-	ld A,(x1_xpd)
-	sub A,(0)
-	jp z,sd_x1_done
 	ld A,(sm_x1)
+	ld (reg_B),A
+	ld A,(x1_xpd_ptr)
+	ld (reg_C),A
+
+; Check the transmit period of the current channel.
+	
+sd_adc_loop:
+	ld A,(reg_C)
+	push A
+	pop IX
+	ld A,(IX)
+	sub A,(0)
+	jp z,sd_adc_next
+
+; Select sample memory location and set the left shift
+; count to be used by the ADC Reader.
+
+	ld A,(reg_B)
 	ld (mmu_saddr),A
-	ld A,(x1_scfg)
+	add A,(x1_scfg_ptr)
+	push A
+	pop IX
+	ld A,(IX)
 	ld (mmu_shift),A
+
+; Call the ADC Reader process by setting the ADCRQ flag.
+; Wait until the ADCACK flag toggles to indicate conversion,
+; shift, accumulate, and store are complete.
+
 	ld A,(adc_mask)
 	ld (mmu_dack),A
 	call adcr_wait
-sd_x1_done:
+
+; Advance to the next analog input.
+
+sd_adc_next:
+	ld A,(reg_C)
+	add A,(3)
+	ld (reg_C),A
+	ld A,(reg_B)
+	add A,(1)
+	ld (reg_B),A
+	sub A,(4)
+	jp nz,sd_adc_loop
+sd_adc_done:
 
 ; Read the TMP117 and load into sample memory address
 ; five.
 	
 sd_temp:
 	ld A,(temp_mtl)
-	sub A,(1)
+	add A,(1)
 	ld (temp_mtl),A
 	ld A,(temp_mth)
-	sbc A,(0)
+	adc A,(0)
 	ld (temp_mth),A
+	sub A,(temp_mpd)
 	jp nz,sd_temp_done
-	ld A,(temp_mpd)
+	ld A,(0)
 	ld (temp_mth),A
+	ld (temp_mtl),A
 	ld A,(sm_temp)
 	ld (mmu_saddr),A
 	call tmp_read
