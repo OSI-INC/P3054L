@@ -289,6 +289,8 @@ const op_reset       18 ; Reset, Supported
 
 const nvm_addr     0x50 ; Device address.
 const nvm_amask    0x07 ; Mask for bottom three bits.
+const nvm_delay_ms    6 ; Write complete delay milliseconds
+const nvm_page_len   16 ; The page length in bytes.
 
 ; -----------------------------------------------
 ; Temperature Sensor Contants
@@ -402,6 +404,115 @@ interrupt_sp:
 
 include "I2C.asm"
 
+; -----------------------------------------------
+; Millisecond Delay Routine
+; -----------------------------------------------
+
+; Delay for A periods of the 1024-Hz Millisecond
+; Clock. Modifies A, F, and reg_B. A zero delay
+; returns immediately.
+
+delay_ms:
+	sub A,(0)
+	jp z,delay_ms_done
+	ld (reg_B),A
+
+; Synchronize to a falling edge of MCK.
+
+delay_ms_sync:
+	ld A,(mmu_sr)
+	and A,(mck_mask)
+	jp z,delay_ms_sync
+
+delay_ms_fall:
+	ld A,(mmu_sr)
+	and A,(mck_mask)
+	jp nz,delay_ms_fall
+
+; Count complete periods of MCK.
+
+delay_ms_lo:
+	ld A,(mmu_sr)
+	and A,(mck_mask)
+	jp z,delay_ms_lo
+
+delay_ms_hi:
+	ld A,(mmu_sr)
+	and A,(mck_mask)
+	jp nz,delay_ms_hi
+
+	ld A,(reg_B)
+	sub A,(1)
+	ld (reg_B),A
+	jp nz,delay_ms_lo
+
+delay_ms_done:
+	ret
+	
+; -----------------------------------------------
+; Non-Volatile Memory Write Routine
+; -----------------------------------------------
+
+; Write A sixteen-byte pages to NVM, starting at
+; address H:L. IX points to the data in Process RAM.
+; We force the NVM address onto a page boundary.
+; On return, IX points to the byte following the
+; last byte written.
+;
+; Modifies A, F, B, C, D, H, L, and IX.
+
+nvm_wr16:
+	sub A,(0)
+	jp z,nvm_wr16_done
+	ld (reg_D),A
+
+; Set the number of bytes per I2C transaction.
+
+	ld A,(16)
+	ld (reg_C),A
+
+; Convert the upper address byte into the I2C
+; device address.
+
+	ld A,(reg_H)
+	and A,(nvm_amask)
+	or A,(nvm_addr)
+	ld (reg_H),A
+
+; Force the lower address onto a page boundary.
+
+	ld A,(reg_L)
+	and A,(0xF0)
+	ld (reg_L),A
+
+; Write one page and wait for the EEPROM to finish.
+
+nvm_wr16_loop:
+	call i2c_wr
+	ld A,(nvm_delay_ms)
+	call delay_ms
+
+; Advance the NVM address by one page length.
+
+	ld A,(reg_L)
+	add A,(nvm_page_len)
+	ld (reg_L),A
+	ld A,(reg_H)
+	adc A,(0)
+	and A,(nvm_amask)
+	or A,(nvm_addr)
+	ld (reg_H),A
+
+; Decrement the page counter and repeat if not zero.
+
+	ld A,(reg_D)
+	sub A,(1)
+	ld (reg_D),A
+	jp nz,nvm_wr16_loop
+
+nvm_wr16_done:
+	ret
+	
 ; -----------------------------------------------
 ; Sample Register Write Routines
 ; -----------------------------------------------
@@ -895,16 +1006,43 @@ cmd_wildcard:
 	jp nz,cmd_done
 
 cmd_id_match:
-	ld A,(IX)
-	inc IX
-	sub A,(65)
-	jp nz,cmd_done
 
-; Read the instruction parameter and set the mask.
+; Read the command operation code.
 
 	ld A,(IX)
 	inc IX
-	ld (mmu_fck),A
+
+; Write sixteen-byte pages to NVM. We read the number
+; of bytes to write and rotate right four times to
+; effect a division by sixteen. We read the NVM address
+; the pages should be written to. By this time, IX is
+; pointing to the first data byte, so we can read the
+; bytes directly from the command buffer and into the
+; NVM using our nvm_wr16 routine, which we call once
+; for each page to be written. Each call to nvm_wr16
+; advances IX by sixteen locations.
+
+check_nvmwr:
+	sub A,(op_nvmwr)
+	jp nz,check_nvmwr_end
+	ld A,(IX)
+	inc IX
+	clrf
+	rr A
+	rr A
+	rr A
+	rr A
+	and A,(0x0F)
+	ld (reg_E),A
+	ld A,(IX)
+	inc IX
+	ld (reg_H),A
+	ld A,(IX)
+	inc IX
+	ld (reg_L),A
+	ld A,(reg_E)
+	call nvm_wr16
+check_nvmwr_end:
 
 ; Acknowledge the command processing request and
 ; return.
