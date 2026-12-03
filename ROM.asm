@@ -85,18 +85,19 @@ const conf_r05   0x03C5
 const conf_r06   0x03C6 
 const conf_r07   0x03C7 
 const conf_r08   0x03C8
-const conf_r09   0x03C9
 
-; The telemetry dispatch period is the number of Telemetry 
-; Scheduler periods per telemetry dispatch request. This 
-; period should be set equal to the period of the telemetry 
-; channel with the highest sample rate, measured in units of
-; telemetry dispatch requests. The Telemetry Scheduler runsrequest 
-; at 1024 Hz, so our unit of time is 1/1024 s. No period shorter 
-; than 1/1024 s is supported. If the highest sample rate is, 
+; The Telemetry Dispatch Period is the number of times
+; the Telemetry Scheduler starts the dispatcher for
+; each time the dispatcher actually does anything. The
+; scheduler starts the dispatcher 1024 times a second,
+; so the dispatch perios is in units of 1/1024 s. We
+; set the dispatch period equal to the period of the 
+; fastest telemetry channel. If the highest sample rate is, 
 ; for example, 256 SPS, the telemetry dispatch period should 
-; be 4 * 1/1024 s = 1/256 s. 
+; be 4, so that the dispatcher will check all signals for
+; possible transmission 4 /1024 s = 1/256 s. 
 
+const td_idx     0x03C9 ; Telemetry Dispatch Index
 const td_pd      0x03CA ; Telemetry Dispatch Period
 
 ; The DC input value chooses AC or DC coupling for X1-X3.
@@ -592,9 +593,13 @@ adc_calib_wait:
 
 ; Apply Configuration.
 
+	ld A,(4)
+	ld (td_pd),A
+	ld (td_idx),A
+
 	ld A,(1)
 	ld (x1_xch),A
-	ld A,(4)
+	ld A,(1)
 	ld (x1_xpd),A
 	ld (x1_idx),A
 	ld A,(2)
@@ -602,7 +607,7 @@ adc_calib_wait:
 	
 	ld A,(9)
 	ld (temp_xch),A
-	ld A,(16)
+	ld A,(4)
 	ld (temp_xpd),A
 	ld (temp_idx),A
 	ld A,(4)
@@ -624,7 +629,8 @@ adc_calib_wait:
 ; -----------------------------------------------
 
 ; The Telemetry Dispatcher provides the transmission side 
-; of the telemetry protocol.
+; of the telemetry protocol. It executes in full only 
+; once every td_pd times it is called.
 
 ; The tx_wait routine we use whenever we wait for a telemetry
 ; message transmission to complete. The routine modifies A
@@ -637,9 +643,16 @@ tx_wait:
 	ret
 	
 ; Determine if we need to do anything for this dispatch 
-; request. We read and decrement the 
+; request. We read and decrement the dispatch counter. If
+; zero, we continue with dispatch. Otherwise, return.
 
 telemetry_dispatcher:
+	ld A,(td_idx)
+	sub A,(1)
+	ld (td_idx),A
+	jp nz,td_done
+	ld A,(td_pd)
+	ld (td_idx),A
 	
 ; Check the X1 transmission index. If it has reached zero,
 ; reset it and proceed with transmission. Select sample memory 
@@ -687,6 +700,8 @@ td_temp:
 td_temp_done:
 		
 ; Acknowledge the dispatch request and return.
+
+td_done:
 	ld A,(td_mask)
 	ld (mmu_dack),A
 	ret
