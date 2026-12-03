@@ -11,67 +11,112 @@
 ; loading IX with an offset from address 0x300.
 
 ; -----------------------------------------------
+; Default Calibration Values
+; -----------------------------------------------
+
+const def_idh      0xAA
+const def_idl      0x55
+const def_fck      0x10
+const def_rf       0x05
+
+; -----------------------------------------------
 ; Constant Declarations.
 ; -----------------------------------------------
 
 ; Control Register Locations
 
-const mmu_drq   0x0201
-const mmu_sr    0x0202
-const mmu_i2cin 0x0203
-const mmu_dack  0x0211
-const mmu_sacc  0x0212
-const mmu_cmp   0x0214
-const mmu_saddr 0x0218
-const mmu_shift 0x0221
-const mmu_xch   0x0222
-const mmu_rfc   0x0224
-const mmu_fck   0x0228
-const mmu_srlb  0x0241
-const mmu_rst   0x0242
-const mmu_acfg  0x0244
-const mmu_led   0x0248
-const mmu_i2c00 0x0280
-const mmu_i2c01 0x0281
-const mmu_i2cA0 0x0282
-const mmu_i2cA1 0x0283
-const mmu_i2cZ0 0x0284
-const mmu_i2cZ1 0x0285
+const mmu_drq    0x0201
+const mmu_sr     0x0202
+const mmu_i2cin  0x0203
+const mmu_dack   0x0211
+const mmu_sacc   0x0212
+const mmu_cmp    0x0214
+const mmu_saddr  0x0218
+const mmu_shift  0x0221
+const mmu_xch    0x0222
+const mmu_rfc    0x0224
+const mmu_fck    0x0228
+const mmu_srlb   0x0241
+const mmu_rst    0x0242
+const mmu_acfg   0x0244
+const mmu_led    0x0248
+const mmu_i2c00  0x0280
+const mmu_i2c01  0x0281
+const mmu_i2cA0  0x0282
+const mmu_i2cA1  0x0283
+const mmu_i2cZ0  0x0284
+const mmu_i2cZ1  0x0285
 
 ; Working Registers
 
-const reg_B     0x0300 
-const reg_B_ptr   0x00
-const reg_C     0x0301
-const reg_D     0x0302
-const reg_E     0x0303
-const reg_H     0x0304
-const reg_L     0x0305
+const reg_B      0x0300 
+const reg_B_ptr    0x00
+const reg_C      0x0301
+const reg_D      0x0302
+const reg_E      0x0303
+const reg_H      0x0304
+const reg_L      0x0305
 
 ; Scratch Variables
 
-const scr_0     0x0306
-const scr_0_ptr   0x06
-const scr_1     0x0307
-const scr_1_ptr   0x07
+const scr_0      0x0306
+const scr_0_ptr    0x06
+const scr_1      0x0307
+const scr_1_ptr    0x07
 
 ; Command Buffer
 
+const cmd_max_len    64
 const cmd_cnt    0x0308
-const cmd_buff   0x0380
-const cmd_buff_ptr 0x80
+const cmd_buff   0x0370
+const cmd_buff_ptr 0x70
 
+; -----------------------------------------------
+; Calibration Block
+; -----------------------------------------------
+
+; The calibration block is 16 bytes that define the
+; sensor's identifier, fast clock calibration and
+; radio frequency oscillator calibration. On boot,
+; we read the block from NVM and check the first 
+; two bytes. These must match th calibration keys
+; or else we overwrite the block with default 
+; values.
+
+; The block length and keys.
+
+const calib_len      16
+const key_calh     0x12
+const key_call     0x34
+
+; The block locations and block pointer.
+
+const calib_ptr    0xB0
+const calib_keyh 0x03B0
+const calib_keyl 0x03B1
+const calib_idh  0x03B2
+const calib_idl  0x03B3
+const calib_fck  0x03B4
+const calib_rf   0x03B5
+
+; -----------------------------------------------
 ; Configuration Block
+; -----------------------------------------------
 
 ; The configuration block is 64 bytes that define the sensor's
 ; telemetry protocol. These locations will either be filled by
 ; default values or by values read from NVM (Non-Volatile
-; Memory). On boot, we read the configuration block from the NVM 
-; and check the first two bytes. These must match the configuration 
-; key or else the NVM configuration variables will be over-written
-; by default values.
+; Memory).
 
-const conf_len       64 ; Number of bytes to read
+; The block length and keys.
+
+const conf_len       64
+const key_confh    0x56
+const key_confl    0x78 
+
+; The key locations and block pointer. 
+
+const conf_ptr     0xC0 
 const conf_keyh  0x03C0 ; Configuration Key, HI byte
 const conf_keyl  0x03C1 ; Configuration Key, LO byte
 
@@ -151,7 +196,7 @@ const conf_r1D   0x03DD
 const conf_r1E   0x03DE
 const conf_r1F   0x03DF
 
-; Configuration Variables: Temperature Sensor. The measurement
+; Configuration of the Temperature Sensor. The measurement
 ; period is in multiples of 250 ms. We have a two-byte timer 
 ; that is incremented on every interrupt. When its HI byte 
 ; equals the period, we read the sensor and initiate another
@@ -166,7 +211,7 @@ const temp_mtl   0x03E5 ; Measurement Timer, LO
 const temp_svh   0x03E6 ; Measurement, Saved, HI
 const temp_svl   0x03E7 ; Measurement, Saved, LO
 
-; Configuration Variables: Accelerometer. We have channels
+; Configuration of the Accelerometer. We have channels
 ; for X, Y, and Z directions. If these are non-zero, we
 ; will transmit the coordinate. The transmit period is
 ; a multiple of the telemetry protocol period. We configure
@@ -184,7 +229,7 @@ const acc_state  0x03ED ; CONFIG0, Power Mode.
 const acc_range  0x03EE ; CONFIG1, Dynamic Range.
 const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 
-; Configuration Variables: NVM Transmission. Each transmit
+; Configuration of the NVM Transmission. Each transmit
 ; sample is a new byte read from the NVM, in which the top
 ; byte is the byte read and the bottom byte is the bottom
 ; eight bits of the address.
@@ -195,7 +240,9 @@ const nvm_idx    0x03F2 ; Index
 const nvm_xah    0x03F3 ; Transmit Address, HI
 const nvm_xal    0x03F4 ; Transmit Address, LO
 
+; -----------------------------------------------
 ; Auxiliary Message Types
+; -----------------------------------------------
 
 const at_id           1 ; Identification
 const at_ack          2 ; Acknowledgements
@@ -203,7 +250,9 @@ const at_batt         3 ; Battery Measurement
 const at_conf         4 ; Confirmation
 const at_ver          5 ; Version
 
+; -----------------------------------------------
 ; Telemetry Command Operation Codes
+; -----------------------------------------------
 
 ; A complete list of defined operation codes and indicate which 
 ; we support in this program.
@@ -228,7 +277,9 @@ const op_nvmwr       16 ; Non-Volatile Memory Write, Supported
 const op_flash       17 ; Lamp Flash, Supported
 const op_reset       18 ; Reset, Supported
 
+; -----------------------------------------------
 ; Non-Volatile Memory Constants
+; -----------------------------------------------
 
 ; The M24C16 EEPROM provides 2K x 8 of NVM with an I2C interface. 
 ; We can read 1-2048 bytes in one read cycle. We can write 16 bytes 
@@ -239,7 +290,9 @@ const op_reset       18 ; Reset, Supported
 const nvm_addr     0x50 ; Device address.
 const nvm_amask    0x07 ; Mask for bottom three bits.
 
+; -----------------------------------------------
 ; Temperature Sensor Contants
+; -----------------------------------------------
 
 ; The TMP117 provides sixteen-bit  read and write registers 
 ; to the I2C bus.
@@ -250,7 +303,9 @@ const tmp_creg     0x01 ; Configuration register
 const tmp_oneh     0x0C ; One-shot measurement, MSB
 const tmp_onel     0x00 ; One-shot measurement, LSB
 
+; -----------------------------------------------
 ; Accelerometer Constants
+; -----------------------------------------------
 
 ; The BMA400 requires that we configure it operating mode and 
 ; dynamic range. We give the internal addresses of registers. 
@@ -279,7 +334,9 @@ const bma_r2g      0xC6 ; Range +-2g, for CONFIG1
 const bma_r16g     0xC6 ; Range +-16g, for CONFIG1
 const bma_f1       0x00 ; Filter one, for CONFIG2
 
+; -----------------------------------------------
 ; Sample Memory Locations
+; -----------------------------------------------
 
 ; The Sample Memory provides sixteen locations into which we can
 ; store or accumulate samples, and out of which we can transmit
@@ -294,10 +351,12 @@ const sm_accx      0x04 ; Accelerometer X-Coordinate
 const sm_accy      0x05 ; Accelerometer Y-Coordinate
 const sm_accz      0x06 ; Accelerometer Z-Coordinate
 const sm_temp      0x07 ; Temperature
-const xm_ack       0x0E ; Acknowledgement Message
+const xm_ack       0x0E ; Auxilliary Message
 const xm_conf      0x0F ; Confirmation Message
 
+; -----------------------------------------------
 ; Bit Masks for Control Registers.
+; -----------------------------------------------
 
 const sdrstacc_mask  0x01
 const sdwrsm_mask    0x02
@@ -320,16 +379,11 @@ const rck_mask       0x02
 const cmwr_mask      0x04
 const cmrst_mask     0x08
 
-; Command Interpreter Constants
-
-const cmd_max_len      16
-
-; Analog to Digital Converter Constants
+; -----------------------------------------------
+; Miscellaneous Constants
+; -----------------------------------------------
 
 const num_adcs          4
-
-; Mathematical Constants
-
 const off_16bs       0x80
 
 ; -----------------------------------------------
@@ -536,6 +590,99 @@ int_done:
 	rti
 
 ; -----------------------------------------------
+; Calibration Reader
+; -----------------------------------------------
+
+; Read sixteen bytes from NVM address zero into
+; the calibration block in Process RAM.
+
+calibration_reader:
+    ld A,(nvm_addr)
+    ld (reg_H),A
+    ld A,(0)
+    ld (reg_L),A
+    ld A,(calib_len)
+    ld (reg_C),A
+    ld A,(calib_ptr)
+    push A
+    pop IX
+    call i2c_rd
+
+; Check the two bytes of the calibration key.
+
+    ld A,(calib_keyh)
+    sub A,(key_calh)
+    jp nz,calib_default
+    ld A,(calib_keyl)
+    sub A,(key_call)
+    jp nz,calib_default
+
+; Check the device identifier. Its bottom nibble
+; must be neither zero nor fifteen.
+
+calib_check_id:
+    ld A,(calib_idl)
+    and A,(0x0F)
+    jp z,calib_default_id
+    sub A,(0x0F)
+    jp nz,calib_check_fck
+
+calib_default_id:
+    ld A,(def_idh)
+    ld (calib_idh),A
+    ld A,(def_idl)
+    ld (calib_idl),A
+
+; Check the fast clock mask. It must be nonzero
+; and contain exactly one set bit. For a nonzero
+; integer X, this is true if X AND (X-1) is zero.
+
+calib_check_fck:
+    ld A,(calib_fck)
+    sub A,(1)
+    jp c,calib_default_fck
+    and A,(calib_fck)
+    jp z,calib_check_rf
+
+calib_default_fck:
+    ld A,(def_fck)
+    ld (calib_fck),A
+
+; Check the radio frequency calibration. It must
+; fit in the five-bit radio frequency register.
+
+calib_check_rf:
+    ld A,(calib_rf)
+    and A,(0xE0)
+    jp z,calib_apply
+    ld A,(def_rf)
+    ld (calib_rf),A
+    jp calib_apply
+
+; Invalid calibration key. Replace all four
+; calibration parameters with default values.
+
+calib_default:
+    ld A,(def_idh)
+    ld (calib_idh),A
+    ld A,(def_idl)
+    ld (calib_idl),A
+    ld A,(def_fck)
+    ld (calib_fck),A
+    ld A,(def_rf)
+    ld (calib_rf),A
+
+; Apply the radio frequency and fast clock
+; calibration to their respective control registers.
+
+calib_apply:
+    ld A,(calib_rf)
+    ld (mmu_rfc),A
+    ld A,(calib_fck)
+    ld (mmu_fck),A
+    ret
+    
+; -----------------------------------------------
 ; Boot Program.
 ; -----------------------------------------------
 
@@ -590,6 +737,7 @@ adc_calib_wait:
 	
 ; Apply Calibration.
 
+    call calibration_reader
 
 ; Apply Configuration.
 
@@ -718,22 +866,35 @@ command_interpreter:
 	push A
 	pop IX
 
-; Check the high byte of the target identifier.
+; Put the target identifier in B:C.
 
 	ld A,(IX)
+	ld (reg_B),A
 	inc IX
-	sub A,(0xAA)
-	jp nz,cmd_done
-
-; Check the low byte of the target identifier.
-
 	ld A,(IX)
+	ld (reg_C),A
 	inc IX
-	sub A,(0x55)
+
+; Compare the target identifier to the device
+; identifier.
+
+	ld A,(reg_B)
+	sub A,(calib_idh)
+	jp nz,cmd_wildcard
+	ld A,(reg_C)
+	sub A,(calib_idl)
+	jp z,cmd_id_match
+
+; Compare the target identifier to the wildcard
+; identifier.
+
+cmd_wildcard:
+	ld A,(reg_B)
+	and A,(reg_C)
+	sub A,(0xFF)
 	jp nz,cmd_done
 
-; Check for instruction 65, Set Fast Clock Mask.
-
+cmd_id_match:
 	ld A,(IX)
 	inc IX
 	sub A,(65)
