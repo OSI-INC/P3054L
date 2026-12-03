@@ -206,7 +206,7 @@ architecture behavior of main is
 	signal adc_shift : natural range 0 to 7; -- ADC sample left shift.
 
 -- Configuration of RMC5 Microcontroller and its memory.
-	constant mcu_addr_len : positive := 11; -- 2**11 instructions and bytes
+	constant mcu_addr_len : positive := 10; -- 2**10 instructions and bytes
 	constant mcu_sp_len : positive := 4; -- Stack height 2**4
 	constant mcu_opcode_len : positive := 5; -- Fixed for RMC5
 	constant mcu_instr_len : positive := mcu_addr_len + mcu_opcode_len;
