@@ -605,6 +605,8 @@ adc_calib_wait:
 	ld A,(16)
 	ld (temp_xpd),A
 	ld (temp_idx),A
+	ld A,(4)
+	ld (temp_mpd),A
 	ld A,(temp_mpd)
 	ld (temp_mth),A
 	ld A,(0)
