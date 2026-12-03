@@ -64,10 +64,13 @@ const scr_0_ptr    0x06
 const scr_1      0x0307
 const scr_1_ptr    0x07
 
-; Command Buffer
+; Command Interpreter
 
 const cmd_max_len    64
+const cmd_chsm_len    2
 const cmd_cnt    0x0308
+const cmd_end    0x0309
+const cmd_opcode 0x030A
 const cmd_buff   0x0370
 const cmd_buff_ptr 0x70
 
@@ -382,7 +385,7 @@ const cmwr_mask      0x04
 const cmrst_mask     0x08
 
 ; -----------------------------------------------
-; Miscellaneous Constants
+; Miscellaneous Constants                        
 ; -----------------------------------------------
 
 const num_adcs          4
@@ -1005,12 +1008,26 @@ cmd_wildcard:
 	sub A,(0xFF)
 	jp nz,cmd_done
 
+; Calculate the pointer to the first checksum byte. We 
+; exclude the checksum bytes from interpretation.
+
 cmd_id_match:
+	ld A,(cmd_cnt)
+	sub A,(cmd_chsm_len)
+	add A,(cmd_buff_ptr)
+	ld (cmd_end),A
+	
+; Check if we have reached or passed the end of
+; the command. If not, read and save the opcode.
 
-; Read the command operation code.
-
-	ld A,(IX)
-	inc IX
+cmd_loop:
+	 push IX
+	 pop A
+	 sub A,(cmd_end)
+	 jp nc,cmd_done
+	 ld A,(IX)
+	 inc IX
+	 ld (cmd_opcode),A
 
 ; Write sixteen-byte pages to NVM. We read the number
 ; of bytes to write and rotate right four times to
@@ -1020,9 +1037,12 @@ cmd_id_match:
 ; bytes directly from the command buffer and into the
 ; NVM using our nvm_wr16 routine, which we call once
 ; for each page to be written. Each call to nvm_wr16
-; advances IX by sixteen locations.
+; advances IX by sixteen locations. At the end of the
+; instruction execution, we return to the start of the
+; command interpreter loop.
 
 check_nvmwr:
+	ld A,(cmd_opcode)
 	sub A,(op_nvmwr)
 	jp nz,check_nvmwr_end
 	ld A,(IX)
@@ -1042,8 +1062,29 @@ check_nvmwr:
 	ld (reg_L),A
 	ld A,(reg_E)
 	call nvm_wr16
+	jp cmd_loop
 check_nvmwr_end:
 
+; Reset the device. Assert BOOT and suspend all
+; further command interpretation until RESET.
+
+check_reset:
+	ld A,(cmd_opcode)
+	sub A,(op_reset)
+	jp nz,check_reset_end
+	ld A,(boot_mask)
+	ld (mmu_rst),A
+cmd_reset_wait:
+	jp cmd_reset_wait
+check_reset_end:
+
+; Unrecognized opcode. Terminate interpretation. If
+; code space is tight, we can eliminate this jump,
+; but right now it makes clear how we handle an 
+; unrecognised opcode: we abandon interpretation.
+
+	jp cmd_done
+	
 ; Acknowledge the command processing request and
 ; return.
 

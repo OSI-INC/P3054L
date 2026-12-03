@@ -867,7 +867,6 @@ begin
 			IRQRST <= true;
 			CMF <= false;
 		elsif rising_edge(PCK) then
-			BOOT <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
 			SDLDSR <= false;
