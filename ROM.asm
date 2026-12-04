@@ -166,18 +166,17 @@ const x3_scfg    0x03CE ; X3 Sample Configuration
 const x4_scfg    0x03CF ; X4 Sample Configuration
 
 ; Configuration of X1-X4 transmission. For each input we 
-; have a transmit period, transmit index, and a transmit 
-; channel number. The transmit period is the number of 
+; have a transmit channel, period, and index. The channel 
+; number is the telemetry channel this input uses for its 
+; transmit samples. The transmit period is the number of 
 ; telemetry dispatch requests between transmit samples. 
 ; For at least one telemetry channel, this value will be 
 ; one: the telemetry channel with the fastest transmit 
 ; rate. But this channel may not be one of X1-X4. We disable 
 ; any of X1-X4 by setting its transmit period to zero. The 
 ; transmit index is the counter that keeps track of when to 
-; transmit. The channel number is the telemetry channel this 
-; input uses for its transmit samples. The ordering of the
-; transmit period, transmit index, and telemetry channel
-; in memory matches the order in which we use them in the 
+; transmit. The ordering of the transmit channe, period, 
+; and index matches the order in which we use them in the 
 ; interrupt routine. 
 
 const x1_xch     0x03D0 ; X1 Transmit Channel Number
@@ -214,8 +213,11 @@ const temp_idx   0x03E2 ; Transmit Index
 const temp_mpd   0x03E3 ; Measurement Period, x250 ms
 const temp_mth   0x03E4 ; Measurement Timer, HI
 const temp_mtl   0x03E5 ; Measurement Timer, LO
-const temp_svh   0x03E6 ; Measurement, Saved, HI
-const temp_svl   0x03E7 ; Measurement, Saved, LO
+
+; More reserved bytres.
+
+const conf_r26   0x03E6 
+const conf_r27   0x03E7
 
 ; Configuration of the Accelerometer. We have channels
 ; for X, Y, and Z directions. If these are non-zero, we
@@ -536,7 +538,7 @@ nvm_wr16_done:
 ; 6 bits of the Sample Register to zero.
 
 sample_load12:
-    ld A,(4)
+    ld A,(num_adcs)
     ld (reg_E),A
 sample_align12:
     clrf
@@ -835,10 +837,10 @@ calib_default_fck:
 calib_check_rf:
     ld A,(calib_rf)
     and A,(0xE0)
-    jp z,calib_apply
+    jp z,calib_done
     ld A,(def_rf)
     ld (calib_rf),A
-    jp calib_apply
+    jp calib_done
 
 ; Invalid calibration key. Replace all four
 ; calibration parameters with default values.
@@ -853,14 +855,10 @@ calib_default:
     ld A,(def_rf)
     ld (calib_rf),A
 
-; Apply the radio frequency and fast clock
-; calibration to their respective control registers.
+; Return to boot program, where we will apply the
+; calibration values read into memory.
 
-calib_apply:
-    ld A,(calib_rf)
-    ld (mmu_rfc),A
-    ld A,(calib_fck)
-    ld (mmu_fck),A
+calib_done:
     ret
     
 ; -----------------------------------------------
@@ -899,18 +897,36 @@ configuration_reader:
 ; configuration in Process RAM.
 
 conf_default:
-	ld A,(4)
+	ld A,(num_adcs)
 	ld (td_pd),A
 	ld (td_idx),A
-
+	
+	ld A,(dc_mask)
+	ld (mmu_acfg),A
+	
+	ld A,(2)
+	ld (x1_scfg),A
+	ld (x2_scfg),A
+	ld (x3_scfg),A
+	ld (x4_scfg),A
+	
 	ld A,(1)
 	ld (x1_xch),A
+	ld A,(2)
+	ld (x2_xch),A
+	ld A,(3)
+	ld (x3_xch),A
+	ld A,(4)
+	ld (x4_xch),A
+	
 	ld A,(1)
 	ld (x1_xpd),A
 	ld (x1_idx),A
-	ld A,(2)
-	ld (x1_scfg),A
-	
+	ld (x2_xpd),A
+	ld (x2_idx),A
+	ld (x3_xpd),A
+	ld (x3_idx),A
+
 	ld A,(9)
 	ld (temp_xch),A
 	ld A,(8)
@@ -922,12 +938,15 @@ conf_default:
 	ld (temp_mth),A
 	ld (temp_mtl),A
 
+	ld (acc_xpd),A
 	ld A,(bma_r2g)
 	ld (acc_range),A
 	ld A,(bma_f1)
 	ld (acc_rate),A
 	ld A,(bma_lpm3)
 	ld (acc_state),A
+
+	ld (nvm_xpd),A	
 	
 	ret
     
@@ -980,11 +999,23 @@ adc_calib_wait:
 	sub A,(num_adcs)
 	jp nz,adc_calib_loop
 
-; Load calibration and configuration blocks. Configure the
-; TMP117 and the BMA400 sensors.
+; Load calibration block and apply the loaded values 
+; to firmware registers as needed.
 
     call calibration_reader
+    ld A,(calib_rf)
+    ld (mmu_rfc),A
+    ld A,(calib_fck)
+    ld (mmu_fck),A
+    
+; Load the configuration block and apply the loaded values
+; to firmware registers and TMP117 and the BMA400 sensors
+; as needed.
+
 	call configuration_reader
+	ld A,(dc_in)
+	and A,(dc_mask)
+	ld (mmu_acfg),A	
 	call tmp_measure
 	call bma_config
 	
@@ -1321,10 +1352,12 @@ sd_adc_next:
 	jp nz,sd_adc_loop
 sd_adc_done:
 
-; Read the TMP117 and load into sample memory address
-; five.
+; Read the TMP117 and load into sample memory.
 	
 sd_temp:
+	ld A,(temp_xpd)
+	sub A,(0)
+	jp z,sd_temp_done
 	ld A,(temp_mtl)
 	add A,(1)
 	ld (temp_mtl),A

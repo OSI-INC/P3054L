@@ -100,7 +100,9 @@
 -- Software Dispatcher into the Sample Register. Reduce
 -- diagnostic flags to one test point. Remove boot handshake.
 
--- V2.13 [02-DEC-26]
+-- V2.13 [02-DEC-26] Add BOOTING flag to permit software reset
+-- to be followed by execution of boot code. The BOOTING flag
+-- keeps FCK running until the Software Dispatcher clears it.
 
 library ieee;
 use ieee.std_logic_1164.all;
