@@ -32,13 +32,13 @@ const mmu_dack   0x0211
 const mmu_sacc   0x0212
 const mmu_cmp    0x0214
 const mmu_saddr  0x0218
-const mmu_shift  0x0221
+const mmu_sx1x2  0x0221
 const mmu_xch    0x0222
 const mmu_rfc    0x0224
 const mmu_fck    0x0228
 const mmu_srlb   0x0241
 const mmu_rst    0x0242
-const mmu_acfg   0x0244
+const mmu_sx3x4  0x0244
 const mmu_led    0x0248
 const mmu_i2c00  0x0280
 const mmu_i2c01  0x0281
@@ -375,11 +375,9 @@ const sdadd_mask     0x04
 const td_mask        0x01
 const cmd_mask       0x02
 const sr_mask        0x04
-const adc_mask       0x08
 const tx_mask        0x10
 const irqrst_mask    0x80
 const cmf_mask       0x01
-const adccal_mask    0x80
 const boot_mask      0x01
 const booting_mask   0x02
 const tp_mask        0x80
@@ -902,10 +900,9 @@ conf_default:
 	ld A,(num_adcs)
 	ld (td_pd),A
 	ld (td_idx),A
-	
-	ld A,(dc_mask)
-	ld (mmu_acfg),A
-	
+	ld A,(0x01)
+	ld (dc_in),A
+		
 	ld A,(2)
 	ld (x1_scfg),A
 	ld (x2_scfg),A
@@ -989,9 +986,39 @@ boot:
 ; as needed.
 
 	call configuration_reader
+	
+	ld A,(x2_scfg)
+	and A,(0x07)
+	clrf
+	rl A
+	rl A
+	rl A
+	ld (reg_B),A
+	ld A,(x1_scfg)
+	and A,(0x07)
+	or A,(reg_B)
+	ld (mmu_sx1x2),A
+
+	ld A,(x4_scfg)
+	and A,(0x07)
+	clrf
+	rl A
+	rl A
+	rl A
+	ld (reg_B),A
+	ld A,(x3_scfg)
+	and A,(0x07)
+	or A,(reg_B)
+	ld (reg_B),A
 	ld A,(dc_in)
-	and A,(dc_mask)
-	ld (mmu_acfg),A	
+	and A,(0x01)
+	clrf
+	rr A
+	rr A
+	rr A
+	or A,(reg_B)
+	ld (mmu_sx3x4),A
+	
 	call tmp_measure
 	call bma_config
 	
@@ -1258,75 +1285,14 @@ cmd_done:
 ; Sensor Reader
 ; -----------------------------------------------
 
-; Wait for the ADC Reader to complete. Modifies A and F.
-
-adcr_wait:
-	ld A,(mmu_drq)
-	and A,(adc_mask)
-	jp nz,adcr_wait
-	ret
-
-; The Sensor Reader checks all sensors to see if they are
-; enabled, and if they are, checks their indeces to see if
-; they are ready for measurement. It performs all readouts
-; accumulations and storage in the sample memory that are
-; required by the telemetry protocol.
+; The Sensor Reader checks to see if we need to read 
+; from the thermometer, accelerometer, or NVM. It 
+; performs all readouts accumulations and storage 
+; in the sample memory that are required by the 
+; telemetry protocol. Reading the ADCs is done 
+; separately in firmware.
 
 sensor_reader:
-
-; Read all enabled analog inputs X1-X4. We use B for the
-; sample memory address and C for the transmit period
-; pointer. A transmit period of zero disables the input.
-
-; Set up the ADC Reader loop.
-
-sd_x1:
-	ld A,(sm_x1)
-	ld (reg_B),A
-	ld A,(x1_xpd_ptr)
-	ld (reg_C),A
-
-; Check the transmit period of the current channel.
-	
-sd_adc_loop:
-	ld A,(reg_C)
-	push A
-	pop IX
-	ld A,(IX)
-	sub A,(0)
-	jp z,sd_adc_next
-
-; Select sample memory location and set the left shift
-; count to be used by the ADC Reader.
-
-	ld A,(reg_B)
-	ld (mmu_saddr),A
-	add A,(x1_scfg_ptr)
-	push A
-	pop IX
-	ld A,(IX)
-	ld (mmu_shift),A
-
-; Call the ADC Reader process by setting the ADCRQ flag.
-; Wait until the ADCACK flag toggles to indicate conversion,
-; shift, accumulate, and store are complete.
-
-	ld A,(adc_mask)
-	ld (mmu_dack),A
-	call adcr_wait
-
-; Advance to the next analog input.
-
-sd_adc_next:
-	ld A,(reg_C)
-	add A,(3)
-	ld (reg_C),A
-	ld A,(reg_B)
-	add A,(1)
-	ld (reg_B),A
-	sub A,(4)
-	jp nz,sd_adc_loop
-sd_adc_done:
 
 ; Read the TMP117 and load into sample memory.
 	

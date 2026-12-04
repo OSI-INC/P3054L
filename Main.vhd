@@ -414,7 +414,10 @@ begin
 -- The Fast Clock entity produces FCK. The ring oscillator should be 
 -- calibrated so that it produces FCK of 10 MHz. The Fast Clock is
 -- enabled whenever the request and acknowledgment signals of one of
--- our acquisition or dispatch processes are not equal.
+-- our acquisition or dispatch processes are not equal. It also runs
+-- for any Software Dispatcher interrupt, starting with IRQ and 
+-- continuing until both IRQ and ISRV are unasserted. It runs during
+-- the boot process with the BOOTING flag.
 	FCKEN <= (ADCRQ xor ADCACK) or (TDRQ xor TDACK) 
 		or (CMDRQ xor CMDACK) or (SRRQ xor SRACK) 
 		or (TXRQ xor TXACK) or (IRQ or ISRV) 
@@ -468,26 +471,32 @@ begin
 -- The Telemetry Scheduler cycles through thirty-two states. It runs-- off the rising edge of RCK, and so completes its cycles at 
 -- 1024 Hz. In states zero and one, it does nothing, so as to make 
 -- sure that the dispatch processes initiated in the previous cycle 
--- have completed their work. In state two, it calls the Sensor
--- Reader process, which is provided by the Software Dispatcher.-- In states sixteen to thirty-one the scheduler picks one of the 
--- sixteen states at random in which to call the Telemetry 
--- Dispatcher, which is also provided by the Software Dispatcher.
--- The dispatcher's operations may take up to three RCK cycles to 
--- complete, so if the dispatcher is called in state thirty-one, 
--- its operations may not complete until the scheduler is in state 
--- one. This overlap into state one is why the scheduler does nothing-- in states zero and one. 
+-- have completed their work. In states two to five, it calls 
+-- upon the ADC Reader to digitize the signals X1-X4. In state 
+-- six, the scheduler calls the Sensor Reader, which is provided
+-- by the Software Dispatcher. In states sixteen to thirty-one the 
+-- scheduler picks one of the sixteen states at random in which to 
+-- call the Telemetry Dispatcher, which is also provided by the 
+-- Software Dispatcher. The dispatcher's operations may take up to 
+-- three RCK cycles to complete, so if the dispatcher is called in 
+-- state thirty-one, its operations may not complete until the 
+-- scheduler is in state one. This overlap into state one is why 
+-- the scheduler does nothing in states zero and one. 
 --
--- During the acquisition states two to fifteen, the Sensor Reader 
+-- During the acquisition states two to five, the ADC Reader 
 -- updates the sample memory as required by the telemetry protocol. 
 -- The scheduler and reader cooperate through the use of two signals 
--- SRRQ and SRACK. The scheduler toggles SRRQ to start the reader. 
--- The SRRQ and SRACK signals will now be unequal, and this inequality
--- starts FCK, which in turn starts the PCK clock that the Software
--- Dispatcher runs on. The Software Dispatcher will detect the
--- SRRQ xor SRACK and execute its Sensor Reader process. When the 
--- reader process is done, the Software Dispatcher toggles SRACK,-- which stops FCK and PCK so that the Software Dispatcher halts.
+-- ADCRQ and ADCACK. The scheduler toggles ADCRQ to start the reader. 
+-- The ADCRQ and ADCACK signals will now be unequal, and this 
+-- inequality starts FCK, the clock that drives the ADC Reader. When 
+-- ADC Reader is done, it toggles ADCACK, which stops FCK.
 --
--- In states sixteen to thirty-one, the Telemetry Scheduler uses the 
+-- In state six, the scheduler starts FCK and calls the Sensor 
+-- Reader in the Software Dispatcher using SRRQ. The Sensor Reader
+-- toggles SRACK when it is done, which stops FCK. The Software
+-- Dispatcher runs off PCK, which is derived from FCK, so when FCK
+-- stops, so does the Sensor Reader.--
+-- In state sixteen to thirty-one, the Telemetry Scheduler uses the 
 -- four transmit_shift bits to pick one of these sixteen states to start 
 -- the Telemetry Dispatcher in the larger Software Dispatcher process.
 -- These shift bits are randomized by the ADC Reader using the least 
@@ -496,7 +505,7 @@ begin
 -- used by the Sensor Reader.
 --
 -- The scheduler provides the Millisecond Clock (MCK), which runs at 
--- 1024 Hz and is used by the Command Processor for delays.
+-- 1024 Hz and is used by the Command Processor and the Software-- Dispatcher for pulse length measurement and delay timing.
 	Telemetry_Scheduler : process (all) is
 		constant cycle_len : positive := 32;
 		constant first_tx : natural := 16;
@@ -591,20 +600,28 @@ begin
 		Reset => SDRSTACC
 	);
 
--- The ADC Reader is an acquisition process called by the Sensor 
--- Reader. It runs off the falling edge of FCK. It starts up when-- it sees ADCRQ xor ADCACK. The Fast Clock (FCK) also starts up
--- when ADCRQ xor ADCACK, so the reader will be running. When the 
--- ADCCAL flag is set by the Software Dispatcher, the reader
+-- The ADC Reader is an acquisition process called by the 
+-- Telemetry Dispatcher. It runs off the falling edge of FCK. 
+-- It starts up when it sees ADCRQ xor ADCACK. When the 
+-- ADCCAL flag is set by the Telemetry Scheduler, the reader
 -- performs an extra-long read that initiates the ADC self-
 -- calibration. This calibration will be effective only if it is 
--- performed on the first ADC read after power-up. The Software 
--- Dispatcher will request calibration during its boot procedure. 
+-- performed on the first ADC read after power-up. The Telemetry
+-- Scheduler will request calibration immediately after reset. 
 -- When ADCCAL is not set, the reader performs a fourteen-bit 
 -- sample read. To prepare for these bits, the reader shifts four 
 -- leading zeros into the sample data register by asserting 
 -- ADCSHSR and assigning ADCBIT. The fourteen ADC bits follow, 
--- and then zero to four more zeros as directed by adc_shift. The 
--- reader asserts ADCADD and ADCWRSM to accumulate and store.
+-- and then zero to four more zeros as directed by the shift
+-- value for the selected ADC. The ADC selection is performed
+-- by adc_addr, which is provided by the Telemetry Scheduler.
+-- The ADC Reader uses adc_addr to select one of the X1-X4
+-- three-bit shift values. If the shift value selected is
+-- seven, or "111", the ADC Reader aborts readout of the ADC
+-- because this value means the selected input has been 
+-- disabled by the telemetry protocol. Supported shift values
+-- are 0-4. After shifting, the ADC Reader asserts ADCADD 
+-- and ADCWRSM to accumulate and store.
 	ADC_Reader : process (all) is
 		variable state, next_state : natural range 0 to 63 := 0;
 		constant calib_end : natural := 50;
@@ -635,7 +652,6 @@ begin
 
 			-- The state progression logic. The process starts
 			-- when it sees ADCRQ xor ADCACK.
-			
 			if (state = 0) then
 				if (ADCRQ xor ADCACK) then
 					if ADCCAL or (adc_shift /= 7) then
@@ -659,7 +675,7 @@ begin
 			ADCSHSR <= false;
 			
 			-- Load a zero when moving out of state zero with
-			-- the assertion of ADCRD.
+			-- the assertion of ADCRQ.
 			if (state = 0) then
 				ADCBIT <= '0';
 				ADCSHSR <= (next_state = 1);
@@ -678,7 +694,9 @@ begin
 				ADCSHSR <= true;
 			end if;
 
-			-- Programmable left shift, zero to four places.
+			-- Programmable left shift, zero to four places, as selected
+			-- by the adc_addr using a combinatorial multiplexer in the
+			-- code below.
 			if ((state = 32) and (adc_shift >= 1))
 				or ((state = 34) and (adc_shift >= 2))
 				or ((state = 36) and (adc_shift >= 3))
@@ -719,12 +737,16 @@ begin
 			state := next_state;
 		end if;
 
+		-- The X1-X4 shift multiplexer. We select one of the shift values
+		-- using the adc_addr provided by the Telemetry Scheduler.
 		with adc_addr(1 downto 0) select
-			adc_shift <= x1_shift when "00",
-						 x2_shift when "01",
-						 x3_shift when "10",
+			adc_shift <= x1_shift when x1_addr,
+						 x2_shift when x2_addr,
+						 x3_shift when x3_addr,
 						 x4_shift when others;
-						 
+		
+		-- The ADC chip select bits, which are negative-true. We select
+		-- the ADC using adc_addr.
 		NADC1 <= to_std_logic(not (ADCCS and (adc_addr = x1_addr)));
 		NADC2 <= to_std_logic(not (ADCCS and (adc_addr = x2_addr)));
 		NADC3 <= to_std_logic(not (ADCCS and (adc_addr = x3_addr)));
@@ -884,6 +906,7 @@ begin
 		if (RESET = '1') then
 			TDACK <= false;
 			CMDACK <= false;
+			SRACK <= false;
 			TXRQ <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
@@ -989,7 +1012,7 @@ begin
 							end if;
 							
 							-- The sample memory address register. Selects a sample
-							-- memory locations for accumulation and output. Canonical 
+							-- memory location for accumulation and output. Canonical 
 							-- offset mmu_saddr.
 							if (mcu_addr(3) = '1') then
 								sd_addr <= mcu_data_out(smem_addr_len-1 downto 0);
