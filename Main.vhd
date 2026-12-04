@@ -107,7 +107,9 @@
 -- Scheduler so the RMC5 does not need to run during the 
 -- 1024 SPS readout. Add shift values for X1-X4 to the 
 -- control registers, packing them in so they will fit with
--- our efficient addressing. Now 631 LUTs.
+-- our efficient addressing. Add MCUSTOP to stop PCK when
+-- the ADC Reader or Message Transmitter are running. Now \
+-- 627 LUTs.
 
 library ieee;
 use ieee.std_logic_1164.all;
