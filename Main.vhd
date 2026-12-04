@@ -3,7 +3,7 @@
 -- V2.0 [18-NOV-26] Based upon P3054 V1.9. Creating long-life version. 
 
 -- V2.1 [18-NOV-26] Remove all EBR use, remove OSR8, interrupt timer, 
--- memory management unit. Create Telemetry dispatcher to pass sample 
+-- memory management unit. Create Telemetry dispatcher to pass sample f
 -- memory values to the Message Transmitter and clear the sample memory 
 -- afterwards. With all four analog inputs being sampled, accumulated 
 -- four times, and transmitted at 256 SPS, logic consumes 232 LUTs. No 
@@ -103,6 +103,11 @@
 -- V2.13 [02-DEC-26] Add BOOTING flag to permit software reset
 -- to be followed by execution of boot code. The BOOTING flag
 -- keeps FCK running until the Software Dispatcher clears it.
+-- Move control of the ADC Reader back to the Telemetry
+-- Scheduler so the RMC5 does not need to run during the 
+-- 1024 SPS readout. Add shift values for X1-X4 to the 
+-- control registers, packing them in so they will fit with
+-- our efficient addressing. Now 631 LUTs.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -282,7 +287,7 @@ architecture behavior of main is
 	constant mmu_saddr : natural := 16#18#; -- Sample Memory Address
 
 -- MMU Write Registers, Group Two.
-	constant mmu_shift : natural := 16#21#; -- ADC Shift
+	constant mmu_sx1x2 : natural := 16#21#; -- Shift Values for X1 and X2
 	constant mmu_xch   : natural := 16#22#; -- Transmit Channel Number
 	constant mmu_rfc   : natural := 16#24#; -- Radio Frequency Calibration
 	constant mmu_fck   : natural := 16#28#; -- Fast Clock Mask
@@ -290,7 +295,7 @@ architecture behavior of main is
 -- MMU Write Registers, Group Three.
 	constant mmu_srlb  : natural := 16#41#; -- Sample Register Load Byte
 	constant mmu_rst   : natural := 16#42#; -- Software Reset
-	constant mmu_acfg  : natural := 16#44#; -- Amplifier Configuration
+	constant mmu_sx3x4 : natural := 16#44#; -- Shift Values for X3 and X4
 	constant mmu_led   : natural := 16#48#; -- Lamp Control
 
 -- MMU I2C Write Registers.
@@ -1027,7 +1032,7 @@ begin
 							-- incoming fourteen-bit ADC samples from X1 and X2 before 
 							-- accumulation in the sample memory. The ADC calibration bit
 							-- that calls for calibration of the ADCs. Canonical offset 
-							-- mmu_shift.
+							-- mmu_sx1x2.
 							if (mcu_addr(0) = '1') then
 								x1_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
 								x2_shift <= to_integer(unsigned(mcu_data_out(5 downto 3)));
@@ -1077,7 +1082,7 @@ begin
 							
 							-- Amplifier control register. Sets AC/DC coupling and 
 							-- closes impedance measurement switch with separate bits.
-							-- Canonical offset mmu_acfg.
+							-- Canonical offset mmu_sx3x4.
 							if (mcu_addr(2) = '1') then
 								x3_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
 								x4_shift <= to_integer(unsigned(mcu_data_out(5 downto 3)));

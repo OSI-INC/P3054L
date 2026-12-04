@@ -1,14 +1,13 @@
 ; P3054L Long-Life Intraperitoneal Transmitter Main Program.
 ;
-; This program is written for the RMC5 Reduced Instruction
-; Set Microcontroller, Five-Bit Opcodes configured with a
-; ten-bit address. Addresses 0x000 to 0x0FF provide the
-; constants 0x00 to 0xFF. A read from any location in this
-; range returns an eight-bit constant equal to the lower 
-; eight bits of the address. Addresses 0x300 to 0x3FF are
-; occupied by the process RAM. In this region, we can 
-; read and write using the RMC5's index register, IX, by
-; loading IX with an offset from address 0x300.
+; This program is written for the RMC5 (RISC Microcontroller, 
+; Five-Bit Opcodes) configured with a ten-bit address. 
+; Addresses 0x000 to 0x0FF provide the constants 0x00 to 0xFF. 
+; A read from any location in this range returns an eight-bit 
+; constant equal to the lower eight bits of the address. 
+; Addresses 0x300 to 0x3FF areoccupied by the process RAM. 
+; In this region, we can read and write using the RMC5's index 
+; register, IX, by loading IX with an offset from address 0x300.
 
 ; -----------------------------------------------
 ; Default Calibration Values
@@ -79,12 +78,12 @@ const cmd_buff_ptr 0x70
 ; -----------------------------------------------
 
 ; The calibration block is 16 bytes that define the
-; sensor's identifier, fast clock calibration and
+; sensor's identifier, fast clock calibration, and
 ; radio frequency oscillator calibration. On boot,
-; we read the block from NVM and check the first 
-; two bytes. These must match th calibration keys
-; or else we overwrite the block with default 
-; values.
+; we read the block from NVM and check the first
+; two bytes. These must match the calibration keys
+; or else we replace the calibration parameters in
+; Process RAM with default values.
 
 ; The block length and keys.
 
@@ -123,7 +122,7 @@ const conf_ptr     0xC0
 const conf_keyh  0x03C0 ; Configuration Key, HI byte
 const conf_keyl  0x03C1 ; Configuration Key, LO byte
 
-; We have a reserved bytes here for version and date codes
+; We have reserved bytes here for version and date codes
 ; to be implemented later.
 
 const conf_r02   0x03C2
@@ -138,7 +137,7 @@ const conf_r08   0x03C8
 ; the Telemetry Scheduler starts the dispatcher for
 ; each time the dispatcher actually does anything. The
 ; scheduler starts the dispatcher 1024 times a second,
-; so the dispatch perios is in units of 1/1024 s. We
+; so the dispatch period is in units of 1/1024 s. We
 ; set the dispatch period equal to the period of the 
 ; fastest telemetry channel. If the highest sample rate is, 
 ; for example, 256 SPS, the telemetry dispatch period should 
@@ -153,11 +152,13 @@ const td_pd      0x03CA ; Telemetry Dispatch Period
 
 const dc_in      0x03CB ; X1-X3 DC-Coupled
 
-; Configuration of X1-X4 input sampling. Each input has 
-; an sample configuration byte. Right now, we use only
-; bits 0-2 to specify the number of times the ADC
-; word should be shifted left before being added into
-; the accumulator.
+; Configuration of X1-X4 input sampling. Each input has
+; a sample configuration byte. We use bits 0-2 to
+; specify the number of times the ADC word should be
+; shifted left before being added into the accumulator.
+; A shift value of seven disables acquisition. We write
+; these configuration values to firmware registers
+; during boot.
 
 const x1_scfg    0x03CC ; X1 Sample Configuration
 const x1_scfg_ptr  0xCC ; X1 Sample Configuration Pointer
@@ -165,19 +166,21 @@ const x2_scfg    0x03CD ; X2 Sample Configuration
 const x3_scfg    0x03CE ; X3 Sample Configuration
 const x4_scfg    0x03CF ; X4 Sample Configuration
 
-; Configuration of X1-X4 transmission. For each input we 
-; have a transmit channel, period, and index. The channel 
-; number is the telemetry channel this input uses for its 
-; transmit samples. The transmit period is the number of 
-; telemetry dispatch requests between transmit samples. 
-; For at least one telemetry channel, this value will be 
-; one: the telemetry channel with the fastest transmit 
-; rate. But this channel may not be one of X1-X4. We disable 
-; any of X1-X4 by setting its transmit period to zero. The 
-; transmit index is the counter that keeps track of when to 
-; transmit. The ordering of the transmit channe, period, 
-; and index matches the order in which we use them in the 
-; interrupt routine. 
+; Configuration of X1-X4 transmission. For each input we
+; have a transmit channel, period, and index. The channel
+; number is the telemetry channel this input uses for its
+; transmit samples. The transmit period is the number of
+; telemetry dispatch periods between transmit samples.
+; For at least one telemetry channel, this value will be
+; one: the telemetry channel with the fastest transmit
+; rate. But this channel may not be one of X1-X4. We disable
+; transmission of any of X1-X4 by setting its transmit
+; period to zero. We disable acquisition separately by
+; setting its shift value to seven. The transmit index is
+; the counter that keeps track of when to transmit. The
+; ordering of the transmit channel, period, and index
+; matches the order in which we use them in the Telemetry
+; Dispatcher.
 
 const x1_xch     0x03D0 ; X1 Transmit Channel Number
 const x1_xch_ptr   0xD0 ; X1 Transmit Channel Pointer
@@ -202,10 +205,12 @@ const conf_r1E   0x03DE
 const conf_r1F   0x03DF
 
 ; Configuration of the Temperature Sensor. The measurement
-; period is in multiples of 250 ms. We have a two-byte timer 
-; that is incremented on every interrupt. When its HI byte 
-; equals the period, we read the sensor and initiate another
-; conversion.
+; period is in multiples of 250 ms. We have a two-byte timer
+; that is incremented by the Sensor Reader, nominally 1024
+; times per second. When its HI byte equals the measurement
+; period, we read the sensor and initiate another conversion.
+; A transmit period of zero disables both measurement and
+; transmission.
 
 const temp_xch   0x03E0 ; Transmit Channel 
 const temp_xpd   0x03E1 ; Transmit Period
@@ -214,19 +219,18 @@ const temp_mpd   0x03E3 ; Measurement Period, x250 ms
 const temp_mth   0x03E4 ; Measurement Timer, HI
 const temp_mtl   0x03E5 ; Measurement Timer, LO
 
-; More reserved bytres.
+; More reserved bytes.
 
 const conf_r26   0x03E6 
 const conf_r27   0x03E7
 
 ; Configuration of the Accelerometer. We have channels
-; for X, Y, and Z directions. If these are non-zero, we
-; will transmit the coordinate. The transmit period is
-; a multiple of the telemetry protocol period. We configure
-; the BMA400 sensor with three bytes: enable or disable,
-; update rate, and dynamic range. We list the byte values
-; and their meanings in a separate constant declaration
-; paragraph.
+; for X, Y, and Z directions. A zero channel number disables
+; transmission of that coordinate. All three coordinates
+; share a transmit period and index. The transmit period is
+; a multiple of the telemetry dispatch period. We configure
+; the BMA400 sensor with three bytes specifying its power
+; mode, dynamic range, oversampling, and output data filter.
 
 const acc_xch    0x03E8 ; Transmit Channel for X
 const acc_ych    0x03E9 ; Transmit Channel for Y
@@ -265,24 +269,24 @@ const at_ver          5 ; Version
 ; A complete list of defined operation codes and indicate which 
 ; we support in this program.
 
-const op_stop         0 ; Start Stimulus, Unsupported
-const op_start        1 ; Stop Stimulus, Unsupported
+const op_stop         0 ; Stop Stimulus, Unsupported
+const op_start        1 ; Start Stimulus, Unsupported
 const op_xon          2 ; Transmit On, Specify Channel, Unsupported
 const op_xoff         3 ; Transmit Off, Cancels Xon, Unsupported
-const op_batt         4 ; Request Battery Voltage, Supported
-const op_id           5 ; Request Identifier, Supported
+const op_batt         4 ; Request Battery Voltage, Pending
+const op_id           5 ; Request Identifier, Pending
 const op_pgld         6 ; Program Load, Unsupported
 const op_pgon         7 ; Program On, Unsupported
-const op_pgoff        8 ; Program Odd, Unsupported
+const op_pgoff        8 ; Program Off, Unsupported
 const op_pgrst        9 ; Program Reset, Unsupported
 const opo_shdn       10 ; Shutdown Device, Unsupported
-const op_ver         11 ; Request Version, Supported
+const op_ver         11 ; Request Version, Pending
 const op_ton         12 ; Telemetry Protocol On, Unsupported
-const op_toff        13 ; Telemetry Protocol Off, Unupported
-const op_zon         14 ; Impedance Measurement On, Supported
-const op_zoff        15 ; Impedance Measurement Off, Supported
+const op_toff        13 ; Telemetry Protocol Off, Unsupported
+const op_zon         14 ; Impedance Measurement On, Pending
+const op_zoff        15 ; Impedance Measurement Off, Pending
 const op_nvmwr       16 ; Non-Volatile Memory Write, Supported
-const op_flash       17 ; Lamp Flash, Supported
+const op_flash       17 ; Lamp Flash, Pending
 const op_reset       18 ; Reset, Supported
 
 ; -----------------------------------------------
@@ -301,10 +305,10 @@ const nvm_delay_ms    6 ; Write complete delay milliseconds
 const nvm_page_len   16 ; The page length in bytes.
 
 ; -----------------------------------------------
-; Temperature Sensor Contants
+; Temperature Sensor Constants
 ; -----------------------------------------------
 
-; The TMP117 provides sixteen-bit  read and write registers 
+; The TMP117 provides sixteen-bit read and write registers 
 ; to the I2C bus.
 
 const tmp_addr     0x49 ; I2C address
@@ -317,7 +321,7 @@ const tmp_onel     0x00 ; One-shot measurement, LSB
 ; Accelerometer Constants
 ; -----------------------------------------------
 
-; The BMA400 requires that we configure it operating mode and 
+; The BMA400 requires that we configure its operating mode and 
 ; dynamic range. We give the internal addresses of registers. 
 ; When the address is always for a two-byte read, we say so.
 
@@ -362,7 +366,7 @@ const sm_accx      0x04 ; Accelerometer X-Coordinate
 const sm_accy      0x05 ; Accelerometer Y-Coordinate
 const sm_accz      0x06 ; Accelerometer Z-Coordinate
 const sm_temp      0x07 ; Temperature
-const xm_ack       0x0E ; Auxilliary Message
+const xm_ack       0x0E ; Auxiliary Message
 const xm_conf      0x0F ; Confirmation Message
 
 ; -----------------------------------------------
@@ -418,8 +422,9 @@ include "I2C.asm"
 ; Millisecond Delay Routine
 ; -----------------------------------------------
 
-; Delay for A periods of the 1024-Hz Millisecond
-; Clock. Modifies A, F, and reg_B. A zero delay
+; Delay for at least A periods of the 1024-Hz Millisecond
+; Clock. We synchronize to a falling edge before counting
+; complete periods. Modifies A, F, and reg_B. A zero delay
 ; returns immediately.
 
 delay_ms:
@@ -590,7 +595,7 @@ sample_accumulate:
 
 ; Read one sixteen-bit temperature measurement from
 ; the temperature sensor. Leave the HI byte in reg_B
-; and the LO byte in rec_C.
+; and the LO byte in reg_C.
 
 tmp_read:
     ld A,(tmp_addr)
@@ -735,7 +740,7 @@ int_cmwr:
 	jp int_done
 
 ; The CMWR bit is set and our buffer is not full. Read a byte
-; from the commmand memory portal and store in our buffer.
+; from the command memory portal and store in our buffer.
 
 int_write:
 	ld A,(cmd_buff_ptr)
@@ -750,8 +755,8 @@ int_write:
 	jp int_done
 
 ; Load the status register and check the CMRST bit. If 
-; set, clear Command Memory Full and restore the set
-; the byte counter to zero.
+; set, clear Command Memory Full and reset the byte counter 
+; to zero.
 
 int_cmrst:
 	pop A
@@ -763,7 +768,7 @@ int_cmrst:
 	ld (cmd_cnt),A
 
 ; Pop the status register to restore the stack. Restore
-; resgisters and return from interrupt.
+; registers and return from interrupt.
 
 int_done:
 	pop A
@@ -897,7 +902,7 @@ configuration_reader:
 ; configuration in Process RAM.
 
 conf_default:
-	ld A,(num_adcs)
+	ld A,(4)
 	ld (td_pd),A
 	ld (td_idx),A
 	ld A,(0x01)
@@ -925,27 +930,28 @@ conf_default:
 	ld (x2_idx),A
 	ld (x3_xpd),A
 	ld (x3_idx),A
-
+	ld (x4_xpd),A
+	ld (x4_idx),A
+	
 	ld A,(9)
 	ld (temp_xch),A
 	ld A,(8)
 	ld (temp_xpd),A
 	ld (temp_idx),A
-	ld A,(8)
 	ld (temp_mpd),A
+	
 	ld A,(0)
 	ld (temp_mth),A
 	ld (temp_mtl),A
-
 	ld (acc_xpd),A
+	ld (nvm_xpd),A	
+	
 	ld A,(bma_r2g)
 	ld (acc_range),A
 	ld A,(bma_f1)
 	ld (acc_rate),A
 	ld A,(bma_lpm3)
 	ld (acc_state),A
-
-	ld (nvm_xpd),A	
 	
 	ret
     
@@ -981,33 +987,40 @@ boot:
     ld A,(calib_fck)
     ld (mmu_fck),A
     
-; Load the configuration block and apply the loaded values
+; Load the configuration block; and apply the loaded values
 ; to firmware registers and TMP117 and the BMA400 sensors
 ; as needed.
 
 	call configuration_reader
 	
+; Pack the X1 and X2 shift values into the SX1X2 register.
+	
 	ld A,(x2_scfg)
-	and A,(0x07)
+	and A,(adc_shift_mask)
 	clrf
 	rl A
 	rl A
 	rl A
 	ld (reg_B),A
 	ld A,(x1_scfg)
-	and A,(0x07)
+	and A,(adc_shift_mask)
 	or A,(reg_B)
 	ld (mmu_sx1x2),A
 
+; Pack the X3 and X4 shift values into the SX3X4 register.
+; Move bit zero of dc_in to bit six of SX3X4 to select
+; AC or DC coupling. Leave the impedance measurement
+; enable bit cleared.
+
 	ld A,(x4_scfg)
-	and A,(0x07)
+	and A,(adc_shift_mask)
 	clrf
 	rl A
 	rl A
 	rl A
 	ld (reg_B),A
 	ld A,(x3_scfg)
-	and A,(0x07)
+	and A,(adc_shift_mask)
 	or A,(reg_B)
 	ld (reg_B),A
 	ld A,(dc_in)
@@ -1063,9 +1076,11 @@ telemetry_dispatcher:
 	ld (td_idx),A
 	
 ; Transmit accumulated analog input samples according
-; to their transmit periods. We use B for the sample
-; memory address, C for the channel number, and D for
-; the transmit period. IX traverses the configuration.
+; to their transmit periods. Acquisition and accumulation
+; of ADC samples take place autonomously in firmware.
+; We use B for the sample memory address, C for the
+; channel number, and D for the transmit period.
+; IX traverses the configuration.
 
 td_x1:
 	ld A,(sm_x1)
@@ -1285,12 +1300,12 @@ cmd_done:
 ; Sensor Reader
 ; -----------------------------------------------
 
-; The Sensor Reader checks to see if we need to read 
-; from the thermometer, accelerometer, or NVM. It 
-; performs all readouts accumulations and storage 
-; in the sample memory that are required by the 
-; telemetry protocol. Reading the ADCs is done 
-; separately in firmware.
+; The Sensor Reader checks to see if we need to read
+; from the thermometer, accelerometer, or NVM. It
+; performs the readouts and sample memory operations
+; required by the telemetry protocol for these devices.
+; Acquisition and accumulation of ADC samples take place
+; autonomously in firmware.
 
 sensor_reader:
 
