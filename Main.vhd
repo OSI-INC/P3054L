@@ -206,8 +206,10 @@ architecture behavior of main is
 		ADCBIT, -- ADC Bit for Sample Register
 		ADCADD -- ADC Reader Accumulator Addition
 		: std_logic;
-	signal adc_shift : natural range 0 to 7; -- ADC sample left shift.
-
+	signal adc_shift, x1_shift, x2_shift, x3_shift, x4_shift :
+		natural range 0 to 7;	
+	signal adc_addr : smem_addr_type;
+		
 -- Configuration of RMC5 Microcontroller and its memory.
 	constant mcu_addr_len : positive := 10; -- 2**10 instructions and bytes
 	constant mcu_sp_len : positive := 4; -- Stack height 2**4
@@ -501,11 +503,19 @@ begin
 			TDRQ <= false;
 			SRRQ <= false;
 			MCK <= '0';
+			ADCRQ <= false;
+			ADCCAL <= true;
+			adc_addr <= x1_addr;
 			state := 0;
 		elsif rising_edge(RCK) then
 			next_state := (state + 1) mod cycle_len;
 
-			if (state = 2) then
+			if (state >= 2) and (state <= 5) then
+				adc_addr <= std_logic_vector(
+					to_unsigned(state - 2, smem_addr_len));
+				ADCRQ <= not ADCRQ;
+			elsif (state = 6) then
+				ADCCAL <= false;
 				SRRQ <= not SRRQ;
 			elsif (state = to_integer(unsigned(transmit_shift))+16) then
 				TDRQ <= not TDRQ;
@@ -528,10 +538,11 @@ begin
 		Clock => not FCK,
 		ClockEn => '1',
  		WE => ADCWRSM or (SDWRSM and PCKS),
-		Address => sd_addr, 
+		Address => smem_addr, 
 		Data => acc_data,
 		Q => smem_data);
-
+	smem_addr <= adc_addr when (ADCRQ xor ADCACK) else sd_addr;
+	
 -- The Sample Register accepts an input value from one of the 
 -- sample-generating processes and shifts left in response to 
 -- any one of the shift signals provided by those same processes.
@@ -609,11 +620,15 @@ begin
 
 			-- The state progression logic. The process starts
 			-- when it sees ADCRQ xor ADCACK.
+			
 			if (state = 0) then
 				if (ADCRQ xor ADCACK) then
-					next_state := 1;
-				else
-					next_state := 0;
+					if ADCCAL or (adc_shift /= 7) then
+						next_state := 1;
+					else
+						ADCACK <= not ADCACK;
+						next_state := 0;
+					end if;
 				end if;
 			elsif ((state = read_end) and (not ADCCAL))
 				or ((state = calib_end) and ADCCAL) then
@@ -689,10 +704,16 @@ begin
 			state := next_state;
 		end if;
 
-		NADC1 <= to_std_logic(not (ADCCS and (sd_addr = x1_addr)));
-		NADC2 <= to_std_logic(not (ADCCS and (sd_addr = x2_addr)));
-		NADC3 <= to_std_logic(not (ADCCS and (sd_addr = x3_addr)));
-		NADC4 <= to_std_logic(not (ADCCS and (sd_addr = x4_addr)));
+		with adc_addr(1 downto 0) select
+			adc_shift <= x1_shift when "00",
+						 x2_shift when "01",
+						 x3_shift when "10",
+						 x4_shift when others;
+						 
+		NADC1 <= to_std_logic(not (ADCCS and (adc_addr = x1_addr)));
+		NADC2 <= to_std_logic(not (ADCCS and (adc_addr = x2_addr)));
+		NADC3 <= to_std_logic(not (ADCCS and (adc_addr = x3_addr)));
+		NADC4 <= to_std_logic(not (ADCCS and (adc_addr = x4_addr)));
 	end process;
 
 -- The Software Memory is a dual-port RAM that combines both
@@ -803,16 +824,13 @@ begin
 			-- will respond to by performing the task and later toggling an
 			-- acknowlege flag. Others are tasks the Software Dispatcher
 			-- itself has requested and their status is represented by one 
-			-- of the bits. The ADCRQ signal, for example, is one that is
-			-- toggled by the Software Dispatcher to start the ADC Reader, 
-			-- while the TDRQ signal is toggled by the Telemetry Scheduler to
-			-- instruct the Software Dispatcher to transmit pending messages.
-			-- Canonical address mmu_drq.
+			-- of the bits. The TDRQ signal, for example, is toggled by the 
+			-- Telemetry Scheduler to instruct the Software Dispatcher to 
+			-- transmit pending messages. Canonical address mmu_drq.
 			when "01" =>
 				mcu_data_in(0) <= to_std_logic(TDRQ xor TDACK);
 				mcu_data_in(1) <= to_std_logic(CMDRQ xor CMDACK);
 				mcu_data_in(2) <= to_std_logic(SRRQ xor SRACK);
-				mcu_data_in(3) <= to_std_logic(ADCRQ xor ADCACK);
 				mcu_data_in(4) <= to_std_logic(TXRQ xor TXACK);
 				
 			-- The status register provides information about the state of
@@ -851,15 +869,15 @@ begin
 		if (RESET = '1') then
 			TDACK <= false;
 			CMDACK <= false;
-			SRACK <= false;
-			ADCRQ <= false;
-			ADCCAL <= false;
 			TXRQ <= false;
 			SDWRSM <= '0';
 			SDRSTACC <= '0';
 			SDLDSR <= false;
 			SDADD <= '0';
-			adc_shift <= 4;
+			x1_shift <= 4;
+			x2_shift <= 4;
+			x3_shift <= 4;
+			x4_shift <= 4;
 			SDA <= 'Z';
 			SCL <= '1';
 			rf_calib <= default_rf_calib;
@@ -933,9 +951,6 @@ begin
 								if (mcu_data_out(2) = '1') then
 									SRACK <= SRRQ;
 								end if;
-								if (mcu_data_out(3) = '1') then
-									ADCRQ <= not ADCRQ;
-								end if;
 								if (mcu_data_out(4) = '1') then
 									TXRQ <= not TXRQ;
 								end if;
@@ -970,13 +985,15 @@ begin
 						-- A5 is HI and bit A7 is LO.
 						if (mcu_addr(5) = '1') then
 						
-							-- The number of left-shifts the ADC Reader shopuld apply to 
-							-- incoming fourteen-bit ADC samples before accumulation in 
-							-- the sample memory. Canonical offset mmu_shift.
+							-- The number of left-shifts the ADC Reader should apply to 
+							-- incoming fourteen-bit ADC samples from X1 and X2 before 
+							-- accumulation in the sample memory. The ADC calibration bit
+							-- that calls for calibration of the ADCs. Canonical offset 
+							-- mmu_shift.
 							if (mcu_addr(0) = '1') then
-								adc_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
-								ADCCAL <= (mcu_data_out(7) = '1');
-							end if;
+								x1_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
+								x2_shift <= to_integer(unsigned(mcu_data_out(5 downto 3)));
+							end if;							
 							
 							-- The telemetry channel number register. Canonical offset 
 							-- mmu_xch.
@@ -1024,9 +1041,11 @@ begin
 							-- closes impedance measurement switch with separate bits.
 							-- Canonical offset mmu_acfg.
 							if (mcu_addr(2) = '1') then
-								MCUDC <= mcu_data_out(0);
-								MCUMSR <= mcu_data_out(1);
-							end if;
+								x3_shift <= to_integer(unsigned(mcu_data_out(2 downto 0)));
+								x4_shift <= to_integer(unsigned(mcu_data_out(5 downto 3)));
+								MCUDC <= mcu_data_out(6);
+								MCUMSR <= mcu_data_out(7);
+							end if;		
 							
 							-- Indicator lamp control. Canonical offset mmu_led.
 							if (mcu_addr(3) = '1') then

@@ -383,8 +383,8 @@ const adccal_mask    0x80
 const boot_mask      0x01
 const booting_mask   0x02
 const tp_mask        0x80
-const dc_mask        0x01
-const msr_mask       0x02
+const dc_mask        0x40
+const msr_mask       0x80
 const led_mask       0x01
 const mck_mask       0x01
 const rck_mask       0x02
@@ -396,6 +396,8 @@ const cmrst_mask     0x08
 ; -----------------------------------------------
 
 const num_adcs          4
+const adc_disable    0x07
+const adc_shift_mask 0x07
 const off_16bs       0x80
 
 ; -----------------------------------------------
@@ -972,32 +974,6 @@ boot:
 
 	ld A,(0)
 	ld (cmd_cnt),A
-
-; Calibrate all four ADCs. We set the calibration flag and
-; perform a calibration acquisition from all of them. This 
-; calibration will be effective only the first time it is
-; performed after power-up. Subsequent attempts to calibrate
-; without power cycling will, however, do no harm to the
-; existing calibration.
-
-	ld A,(0)
-	ld (reg_B),A
-adc_calib_loop:
-	ld A,(reg_B)
-	ld (mmu_saddr),A
-	ld A,(adccal_mask)
-	ld (mmu_shift),A
-	ld A,(adc_mask)
-	ld (mmu_dack),A
-adc_calib_wait:
-	ld A,(mmu_drq)
-	and A,(adc_mask)
-	jp nz,adc_calib_wait
-	ld A,(reg_B)
-	add A,(1)
-	ld (reg_B),A
-	sub A,(num_adcs)
-	jp nz,adc_calib_loop
 
 ; Load calibration block and apply the loaded values 
 ; to firmware registers as needed.
