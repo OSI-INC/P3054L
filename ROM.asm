@@ -277,8 +277,8 @@ const op_pgoff        8 ; Program Odd, Unsupported
 const op_pgrst        9 ; Program Reset, Unsupported
 const opo_shdn       10 ; Shutdown Device, Unsupported
 const op_ver         11 ; Request Version, Supported
-const op_ton         12 ; Telemetry Protocol On, Supported
-const op_toff        13 ; Telemetry Protocol Off, Supported
+const op_ton         12 ; Telemetry Protocol On, Unsupported
+const op_toff        13 ; Telemetry Protocol Off, Unupported
 const op_zon         14 ; Impedance Measurement On, Supported
 const op_zoff        15 ; Impedance Measurement Off, Supported
 const op_nvmwr       16 ; Non-Volatile Memory Write, Supported

@@ -178,10 +178,12 @@ architecture behavior of main is
 -- Sample Memory Locations
 	constant smem_addr_len : positive := 4;
 	subtype smem_addr_type is std_logic_vector(smem_addr_len-1 downto 0);
-	constant x1_addr   : smem_addr_type := "0000";
-	constant x2_addr   : smem_addr_type := "0001";
-	constant x3_addr   : smem_addr_type := "0010";
-	constant x4_addr   : smem_addr_type := "0011";
+	constant adc_addr_len : positive := 2;
+	subtype adc_addr_type is std_logic_vector(adc_addr_len-1 downto 0);
+	constant x1_addr   : adc_addr_type := "00";
+	constant x2_addr   : adc_addr_type := "01";
+	constant x3_addr   : adc_addr_type := "10";
+	constant x4_addr   : adc_addr_type := "11";
 
 -- Sample Memory Signals
 	constant smem_width : positive := 18;
@@ -208,7 +210,7 @@ architecture behavior of main is
 		: std_logic;
 	signal adc_shift, x1_shift, x2_shift, x3_shift, x4_shift :
 		natural range 0 to 7;	
-	signal adc_addr : smem_addr_type;
+	signal adc_addr : adc_addr_type;	
 		
 -- Configuration of RMC5 Microcontroller and its memory.
 	constant mcu_addr_len : positive := 10; -- 2**10 instructions and bytes
@@ -497,6 +499,7 @@ begin
 -- 1024 Hz and is used by the Command Processor for delays.
 	Telemetry_Scheduler : process (all) is
 		constant cycle_len : positive := 32;
+		constant first_tx : natural := 16;
 		variable state, next_state : natural range 0 to cycle_len-1;
 	begin
 		if (RESET = '1') then
@@ -511,13 +514,12 @@ begin
 			next_state := (state + 1) mod cycle_len;
 
 			if (state >= 2) and (state <= 5) then
-				adc_addr <= std_logic_vector(
-					to_unsigned(state - 2, smem_addr_len));
+				adc_addr <= std_logic_vector(to_unsigned(state - 2, adc_addr_len));
 				ADCRQ <= not ADCRQ;
 			elsif (state = 6) then
 				ADCCAL <= false;
 				SRRQ <= not SRRQ;
-			elsif (state = to_integer(unsigned(transmit_shift))+16) then
+			elsif (state = to_integer(unsigned(transmit_shift))+first_tx) then
 				TDRQ <= not TDRQ;
 			end if;
 			
@@ -538,10 +540,23 @@ begin
 		Clock => not FCK,
 		ClockEn => '1',
  		WE => ADCWRSM or (SDWRSM and PCKS),
-		Address => smem_addr, 
+		Address => smem_addr,
 		Data => acc_data,
-		Q => smem_data);
-	smem_addr <= adc_addr when (ADCRQ xor ADCACK) else sd_addr;
+		Q => smem_data
+	);
+
+-- The Sample Address Multiplexer lets the Telemetry Scheduler
+-- determine the sample address when the ADC Reader is active.
+-- Otherwise, the Software Dispatcher dictates the address.
+	Sample_Addr_Mux : process (all) is
+	begin
+		if (ADCRQ xor ADCACK) then
+			smem_addr(smem_addr_len-1 downto adc_addr_len) <= (others => '0');
+			smem_addr(adc_addr_len-1 downto 0) <= adc_addr;
+		else
+			smem_addr <= sd_addr;
+		end if;
+	end process;	
 	
 -- The Sample Register accepts an input value from one of the 
 -- sample-generating processes and shifts left in response to 
@@ -629,6 +644,8 @@ begin
 						ADCACK <= not ADCACK;
 						next_state := 0;
 					end if;
+				else
+					next_state := 0;
 				end if;
 			elsif ((state = read_end) and (not ADCCAL))
 				or ((state = calib_end) and ADCCAL) then
@@ -645,11 +662,9 @@ begin
 			-- the assertion of ADCRD.
 			if (state = 0) then
 				ADCBIT <= '0';
-				if (ADCRQ xor ADCACK) then
-					ADCSHSR <= true;
-				end if;		
+				ADCSHSR <= (next_state = 1);
 			end if;
-
+			
 			-- Load three more zeros into the sample data word.
 			if (state >= 1) and (state <= 3) then
 				ADCBIT <= '0';
