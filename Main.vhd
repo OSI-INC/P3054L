@@ -316,7 +316,8 @@ architecture behavior of main is
 	signal RAMWR : std_logic;
 	signal MCUTP : std_logic; -- Microcontroller Test Point
 	signal MCULED, MCUMSR, MCUDC : std_logic;
-
+	signal MCUSTOP : boolean := false;
+	
 -- Software Dispatcher
 	signal TDRQ, -- Telemetry Dispatcher Request
 		TDACK, -- Telemetry Dispatcher Acknowledge
@@ -444,29 +445,23 @@ begin
 -- period in each PCK period. We also have Instruction Clock
 -- (ICK) for the Software Dispatcher's ROM.
 	Clock_Divider : process (all) is
-	constant max_count : natural := 4;
-	variable state : natural range 0 to max_count-1;
+		variable state : natural range 0 to 1 := 0;
 	begin
 		if falling_edge(FCK) then
-			case state is 
-			when 0 => 
-				TCK <= '1';
-				PCK <= '1';
-				PCKS <= '1';
-			when 1 =>
-				TCK <= '0';
-				PCK <= '0';
-				PCKS <= '0';
-			when 2 =>
-				TCK <= '1';
-				PCK <= '1';
-				PCKS <= '1';
-			when 3 =>
-				TCK <= '0';
-				PCK <= '0';
-				PCKS <= '0';
+			case state is
+				when 0 =>
+					TCK <= '1';
+					PCK <= to_std_logic(not MCUSTOP);
+					PCKS <= to_std_logic(not MCUSTOP);
+					state := 1;
+				when 1 =>
+					TCK <= '0';
+					PCK <= '0';
+					PCKS <= '0';
+					MCUSTOP <= (ADCRQ xor ADCACK)
+						or (TXRQ xor TXACK);
+					state := 0;
 			end case;
-			state := (state + 1) mod max_count;
 		end if;
 		if rising_edge(FCK) then
 			ICK <= PCKS;

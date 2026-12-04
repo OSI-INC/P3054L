@@ -1051,18 +1051,11 @@ boot:
 
 ; The Telemetry Dispatcher provides the transmission side 
 ; of the telemetry protocol. It executes in full only 
-; once every td_pd times it is called.
+; once every td_pd times it is called. During message
+; transmission, the microcontroller clock is stopped
+; and the microcontroller halts until transmission
+; is complete, then it keeps running.
 
-; The tx_wait routine we use whenever we wait for a telemetry
-; message transmission to complete. The routine modifies A
-; and F.
-
-tx_wait:
-	ld A,(mmu_drq)
-	and A,(tx_mask)
-	jp nz,tx_wait
-	ret
-	
 ; Determine if we need to do anything for this dispatch 
 ; request. We read and decrement the dispatch counter. If
 ; zero, we continue with dispatch. Otherwise, return.
@@ -1116,11 +1109,10 @@ td_adc_loop:
 	ld A,(reg_C)
 	ld (mmu_xch),A
 
-; Transmit the sample and wait for completion.
+; Transmit the sample.
 
 	ld A,(tx_mask)
 	ld (mmu_dack),A
-	call tx_wait
 
 ; Clear the accumulated sample.
 
@@ -1159,7 +1151,6 @@ td_temp:
 	ld (mmu_xch),A
 	ld A,(tx_mask)
 	ld (mmu_dack),A
-	call tx_wait
 td_temp_done:
 		
 ; Acknowledge the dispatch request and return.
