@@ -10,6 +10,12 @@
 ; register, IX, by loading IX with an offset from address 0x300.
 
 ; -----------------------------------------------
+; Version Numbers
+; -----------------------------------------------
+
+const device_fv       2
+
+; -----------------------------------------------
 ; Default Calibration Values
 ; -----------------------------------------------
 
@@ -72,6 +78,11 @@ const cmd_end    0x0309
 const cmd_opcode 0x030A
 const cmd_buff   0x0370
 const cmd_buff_ptr 0x70
+
+; Impedance Measurement
+
+const sx3x4_copy 0x030C ; Shadow of SX3X4 Control Register
+const msr_clr      0x7F ; Clear Impedance Measurement Bit
 
 ; Random Number Generator
 
@@ -236,6 +247,7 @@ const conf_r27   0x03E7
 ; the BMA400 sensor with three bytes specifying its power
 ; mode, dynamic range, oversampling, and output data filter.
 
+const acc_xch_ptr  0xE8 ; Pointer to Channel X Channel
 const acc_xch    0x03E8 ; Transmit Channel for X
 const acc_ych    0x03E9 ; Transmit Channel for Y
 const acc_zch    0x03EA ; Transmit Channel for Z
@@ -277,20 +289,20 @@ const op_stop         0 ; Stop Stimulus, Unsupported
 const op_start        1 ; Start Stimulus, Unsupported
 const op_xon          2 ; Transmit On, Specify Channel, Unsupported
 const op_xoff         3 ; Transmit Off, Cancels Xon, Unsupported
-const op_batt         4 ; Request Battery Voltage, Pending
-const op_id           5 ; Request Identifier, Pending
+const op_batt         4 ; Request Battery Voltage, Unsupported
+const op_id           5 ; Request Identifier, Supported
 const op_pgld         6 ; Program Load, Unsupported
 const op_pgon         7 ; Program On, Unsupported
 const op_pgoff        8 ; Program Off, Unsupported
 const op_pgrst        9 ; Program Reset, Unsupported
 const opo_shdn       10 ; Shutdown Device, Unsupported
-const op_ver         11 ; Request Version, Pending
+const op_ver         11 ; Request Version, supported
 const op_ton         12 ; Telemetry Protocol On, Unsupported
 const op_toff        13 ; Telemetry Protocol Off, Unsupported
 const op_zon         14 ; Impedance Measurement On, Pending
 const op_zoff        15 ; Impedance Measurement Off, Pending
 const op_nvmwr       16 ; Non-Volatile Memory Write, Supported
-const op_flash       17 ; Lamp Flash, Pending
+const op_flash       17 ; Lamp Flash, Supported
 const op_reset       18 ; Reset, Supported
 
 ; -----------------------------------------------
@@ -511,6 +523,32 @@ random_save:
 	ld (rand_state),A
 	ret
 	
+; -----------------------------------------------
+; Impedance Measurement Routines
+; -----------------------------------------------
+
+impedance_on:
+	ld A,(op_zon)
+	ld (reg_C),A
+	ld A,(at_ack)
+	call annc_transmit
+	ld A,(sx3x4_copy)
+	or A,(msr_mask)
+	ld (sx3x4_copy),A
+	ld (mmu_sx3x4),A
+	ret
+
+impedance_off:
+	ld A,(op_zoff)
+	ld (reg_C),A
+	ld A,(at_ack)
+	call annc_transmit
+	ld A,(sx3x4_copy)
+	and A,(msr_clr)
+	ld (sx3x4_copy),A
+	ld (mmu_sx3x4),A
+	ret
+
 ; -----------------------------------------------
 ; Non-Volatile Memory Write Routine
 ; -----------------------------------------------
@@ -1063,7 +1101,8 @@ boot:
 ; Pack the X3 and X4 shift values into the SX3X4 register.
 ; Move bit zero of dc_in to bit six of SX3X4 to select
 ; AC or DC coupling. Leave the impedance measurement
-; enable bit cleared.
+; enable bit cleared. We save a copy of this SX3X4 control
+; register.
 
 	ld A,(x4_scfg)
 	and A,(adc_shift_mask)
@@ -1083,8 +1122,9 @@ boot:
 	rr A
 	rr A
 	or A,(reg_B)
+	ld (sx3x4_copy),A
 	ld (mmu_sx3x4),A
-	
+		
 	call tmp_measure
 	call bma_config
 
@@ -1211,6 +1251,54 @@ td_temp:
 	ld A,(tx_mask)
 	ld (mmu_dack),A
 td_temp_done:
+
+; Transmit acceleration measurements. All three
+; coordinates share a transmit period and index.
+; A zero channel number disables a coordinate.
+
+td_acc:
+	ld A,(acc_xpd)
+	sub A,(0)
+	jp z,td_acc_done
+	ld A,(acc_idx)
+	sub A,(1)
+	ld (acc_idx),A
+	jp nz,td_acc_done
+	ld A,(acc_xpd)
+	ld (acc_idx),A
+
+; Initialize the sample memory address and the
+; pointer to the acceleration channel numbers.
+
+	ld A,(sm_accx)
+	ld (reg_B),A
+	ld A,(acc_xch_ptr)
+	push A
+	pop IX
+
+; Transmit each enabled acceleration coordinate.
+
+td_acc_loop:
+	ld A,(IX)
+	sub A,(0)
+	jp z,td_acc_next
+	ld (mmu_xch),A
+	ld A,(reg_B)
+	ld (mmu_saddr),A
+	ld A,(tx_mask)
+	ld (mmu_dack),A
+
+; Advance to the next acceleration coordinate.
+
+td_acc_next:
+	inc IX
+	ld A,(reg_B)
+	add A,(1)
+	ld (reg_B),A
+	sub A,(sm_temp)
+	jp nz,td_acc_loop
+
+td_acc_done:
 		
 ; Acknowledge the dispatch request and return.
 
@@ -1279,6 +1367,26 @@ cmd_loop:
 	 ld A,(IX)
 	 inc IX
 	 ld (cmd_opcode),A
+
+; Begin electrode impedance measurement.
+
+check_zon:
+	ld A,(cmd_opcode)
+	sub A,(op_zon)
+	jp nz,check_zon_end
+	call impedance_on
+	jp cmd_loop
+check_zon_end:
+
+; End electrode impedance measurement.
+
+check_zoff:
+	ld A,(cmd_opcode)
+	sub A,(op_zoff)
+	jp nz,check_zoff_end
+	call impedance_off
+	jp cmd_loop
+check_zoff_end:
 
 ; Write sixteen-byte pages to NVM. We read the number
 ; of bytes to write and rotate right four times to
@@ -1363,6 +1471,21 @@ check_identify:
 	call annc_transmit
 	jp cmd_loop
 check_identify_end:
+
+; The version instruction. Announce the firmware version
+; so the Telemetry Manager can determine which features
+; and configuration format the device supports.
+
+check_ver:
+	ld A,(cmd_opcode)
+	sub A,(op_ver)
+	jp nz,check_ver_end
+	ld A,(device_fv)
+	ld (reg_C),A
+	ld A,(at_ver)
+	call annc_transmit
+	jp cmd_loop
+check_ver_end:
 
 ; Unrecognized opcode. Terminate interpretation. If
 ; code space is tight, we can eliminate this jump,
@@ -1510,6 +1633,77 @@ sd_temp:
 	call sample_load16
 	call tmp_measure
 sd_temp_done:
+
+; Read the enabled accelerometer coordinates when
+; they are due for transmission. We leave the
+; transmit indices unchanged.
+
+sd_acc:
+	ld A,(acc_xpd)
+	sub A,(0)
+	jp z,sd_acc_done
+	ld A,(td_idx)
+	sub A,(1)
+	jp nz,sd_acc_done
+	ld A,(acc_idx)
+	sub A,(1)
+	jp nz,sd_acc_done
+
+; Initialize the I2C device address, register
+; address, sample address, and configuration pointer.
+
+	ld A,(bma_addr)
+	ld (reg_H),A
+	ld A,(bma_x)
+	ld (reg_L),A
+	ld A,(sm_accx)
+	ld (reg_D),A
+	ld A,(acc_xch_ptr)
+	push A
+	pop IX
+
+; Read each coordinate whose channel number is
+; non-zero. Save IX while performing the I2C read.
+
+sd_acc_loop:
+	ld A,(IX)
+	sub A,(0)
+	jp z,sd_acc_next
+	push IX
+	ld A,(2)
+	ld (reg_C),A
+	ld A,(scr_0_ptr)
+	push A
+	pop IX
+	call i2c_rd
+
+; The BMA400 provides its measurements LO byte
+; first. Place the measurement in reg_B:reg_C.
+
+	ld A,(scr_1)
+	ld (reg_B),A
+	ld A,(scr_0)
+	ld (reg_C),A
+	ld A,(reg_D)
+	ld (mmu_saddr),A
+	call sample_load12
+	pop IX
+
+; Advance the configuration pointer, BMA400 register
+; address, and sample memory address.
+
+sd_acc_next:
+	inc IX
+	ld A,(reg_L)
+	add A,(2)
+	ld (reg_L),A
+	ld A,(reg_D)
+	add A,(1)
+	ld (reg_D),A
+	sub A,(sm_temp)
+	jp nz,sd_acc_loop
+
+sd_acc_done:
 
 ; Acknowledge the sensor read request.
 

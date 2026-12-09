@@ -111,6 +111,10 @@
 -- the ADC Reader or Message Transmitter are running. Now \
 -- 627 LUTs.
 
+-- V2.14 [09-DEC-26] Expand Command Interpreter, add 
+-- announcements with built-in warm-up. Add RCK tick delay
+-- and pseudo-random number generator.
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
