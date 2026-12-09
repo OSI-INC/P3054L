@@ -73,6 +73,10 @@ const cmd_opcode 0x030A
 const cmd_buff   0x0370
 const cmd_buff_ptr 0x70
 
+; Random Number Generator
+
+const rand_state 0x030B
+
 ; -----------------------------------------------
 ; Calibration Block
 ; -----------------------------------------------
@@ -366,8 +370,8 @@ const sm_accx      0x04 ; Accelerometer X-Coordinate
 const sm_accy      0x05 ; Accelerometer Y-Coordinate
 const sm_accz      0x06 ; Accelerometer Z-Coordinate
 const sm_temp      0x07 ; Temperature
-const xm_ack       0x0E ; Auxiliary Message
-const xm_conf      0x0F ; Confirmation Message
+const sm_payload   0x0E ; Announcement Payload Message
+const sm_identity  0x0F ; Announcement Identity Message
 
 ; -----------------------------------------------
 ; Bit Masks for Control Registers.
@@ -397,10 +401,11 @@ const cmrst_mask     0x08
 ; Miscellaneous Constants                        
 ; -----------------------------------------------
 
-const num_adcs          4
-const adc_disable    0x07
-const adc_shift_mask 0x07
-const off_16bs       0x80
+const num_adcs          4 ; The number ADCs on the board
+const adc_disable    0x07 ; Shift value for disable
+const adc_shift_mask 0x07 ; Extract left shift quantity
+const off_16bs       0x80 ; Convert to offset binary
+const flash_ms         20 ; Lamp flash in milliseconds
 
 ; -----------------------------------------------
 ; Boot and Interrupt Vectors.
@@ -418,6 +423,31 @@ interrupt_sp:
 
 include "I2C.asm"
 
+; -----------------------------------------------
+; Telemetry Tick Delay Routine
+; -----------------------------------------------
+
+; Delay for A cycles of the Reference Clock (RCK),
+; which we call the telemetry "tick" period. A value
+; of zero gives a delay of 256 cycles. Modifies A, F, 
+; and reg_B. Preserves IX.
+
+delay_rck:
+	ld (reg_B),A
+delay_rck_lo:
+	ld A,(mmu_sr)
+	and A,(rck_mask)
+	jp nz,delay_rck_lo
+delay_rck_hi:
+	ld A,(mmu_sr)
+	and A,(rck_mask)
+	jp z,delay_rck_hi
+	ld A,(reg_B)
+	sub A,(1)
+	ld (reg_B),A
+	jp nz,delay_rck_lo
+	ret
+	
 ; -----------------------------------------------
 ; Millisecond Delay Routine
 ; -----------------------------------------------
@@ -462,6 +492,23 @@ delay_ms_hi:
 	jp nz,delay_ms_lo
 
 delay_ms_done:
+	ret
+	
+; -----------------------------------------------
+; Pseudo-Random Number Generator
+; -----------------------------------------------	
+
+; Advance the pseudo-random number generator.
+; Return the new random number in A.
+
+random_byte:
+	ld A,(rand_state)
+	clrf
+	rr A
+	jp nc,random_save
+	xor A,(0xB8)
+random_save:
+	ld (rand_state),A
 	ret
 	
 ; -----------------------------------------------
@@ -559,16 +606,22 @@ sample_align12:
     jp nz,sample_align12
 
 ; Receive a signed 16-bit measurement in reg_B:reg_C.
-; Convert to offset binary, load into the top 16 bits
-; of the 18-bit sample register, and set the bottom 
-; two bits to zero.
+; First, convert to offset binary.
 
 sample_load16:
-    ld A,(reg_B)
-    xor A,(off_16bs)
-    ld (mmu_srlb),A
-    ld A,(reg_C)
-    ld (mmu_srlb),A
+	ld A,(reg_B)
+	xor A,(off_16bs)
+	ld (reg_B),A
+
+; Receive an unsigned 16-bit measurement in reg_B:reg_c.
+; Load into the top 16 bits of the 18-bit sample register, 
+; and set the bottom two bits to zero.
+
+sample_load16_raw:
+	ld A,(reg_B)
+	ld (mmu_srlb),A
+	ld A,(reg_C)
+	ld (mmu_srlb),A    
     
 ; Replace the selected Sample Memory location with
 ; the contents of the Sample Register.
@@ -1034,7 +1087,13 @@ boot:
 	
 	call tmp_measure
 	call bma_config
-	
+
+; Initialize the random number generator with the bottom
+; byte of the sensor identifier.
+
+	ld A,(calib_idl)
+	ld (rand_state),A
+		
 ; Turn off the LED, enable interrupts, release the boot
 ; clock enable, and jump to main program.
 
@@ -1254,6 +1313,7 @@ check_nvmwr:
 	ld (reg_L),A
 	ld A,(reg_E)
 	call nvm_wr16
+	call annc_ack
 	jp cmd_loop
 check_nvmwr_end:
 
@@ -1264,11 +1324,45 @@ check_reset:
 	ld A,(cmd_opcode)
 	sub A,(op_reset)
 	jp nz,check_reset_end
+	call annc_ack
 	ld A,(boot_mask)
 	ld (mmu_rst),A
 cmd_reset_wait:
 	jp cmd_reset_wait
 check_reset_end:
+
+; The flash instruction. Turn on the indicator lamp
+; for flash_ms periods of the Millisecond Clock.
+
+check_flash:
+	ld A,(cmd_opcode)
+	sub A,(op_flash)
+	jp nz,check_flash_end
+	ld A,(led_mask)
+	ld (mmu_led),A
+	ld A,(flash_ms)
+	call delay_ms
+	ld A,(0)
+	ld (mmu_led),A
+	call annc_ack
+	jp cmd_loop
+check_flash_end:
+
+; The identify instruction. Wait for a pseudo-random
+; number of RCK periods, then announce our identity.
+
+check_identify:
+	ld A,(cmd_opcode)
+	sub A,(op_id)
+	jp nz,check_identify_end
+	call random_byte
+	call delay_rck
+	ld A,(calib_idh)
+	ld (reg_C),A
+	ld A,(at_id)
+	call annc_transmit
+	jp cmd_loop
+check_identify_end:
 
 ; Unrecognized opcode. Terminate interpretation. If
 ; code space is tight, we can eliminate this jump,
@@ -1284,6 +1378,99 @@ cmd_done:
 	ld A,(0)
 	ld (cmd_cnt),A
 	ld A,(cmd_mask)
+	ld (mmu_dack),A
+	ret
+	
+; -----------------------------------------------
+; Transmit an Annoucement
+; -----------------------------------------------
+
+; Receive the auxiliary field address in A and the 
+; metadata byte in reg_C. Modifies A, F, reg_B, and 
+; reg_C. Preserves IX. We can enter the routine at
+; two points. The first sets up an acknowledgement 
+; and modifies reg_C but does not use its incoming
+; value. The second is a more general-purpose 
+; that uses reg_C for the field address of the
+; payload message.
+
+; Acknowledge execution of the current command opcode.
+
+annc_ack:
+	ld A,(cmd_opcode)
+	ld (reg_C),A
+	ld A,(at_ack)
+	
+; Transmit an announcement consisting of a payload message
+; followed by an identity message. 
+
+annc_transmit:
+	ld (reg_B),A
+
+; Construct the payload message HI byte from the bottom
+; nibble of the device identifier and the field address.
+
+	ld A,(calib_idl)
+	clrf
+	rl A
+	rl A
+	rl A
+	rl A
+	and A,(0xF0)
+	or A,(reg_B)
+	ld (reg_B),A
+
+; Store the payload message.
+
+	ld A,(sm_payload)
+	ld (mmu_saddr),A
+	call sample_load16_raw
+
+; Replace the field address with the identity field
+; address and the metadata byte with the HI byte
+; of the device identifier.
+
+	ld A,(reg_B)
+	and A,(0xF0)
+	or A,(at_conf)
+	ld (reg_B),A
+	ld A,(calib_idh)
+	ld (reg_C),A
+
+; Store the identity message.
+
+	ld A,(sm_identity)
+	ld (mmu_saddr),A
+	call sample_load16_raw
+	
+; Warm up the VCO with two transmissions on channel
+; zero, which the telemetry receiver will discard.
+
+	ld A,(0)
+	ld (mmu_xch),A
+	ld A,(tx_mask)
+	ld (mmu_dack),A
+	ld (mmu_dack),A
+
+; Select the auxiliary telemetry channel associated
+; with the device identifier.
+
+	ld A,(calib_idl)
+	or A,(0x0F)
+	ld (mmu_xch),A
+
+; Transmit the payload message.
+
+	ld A,(sm_payload)
+	ld (mmu_saddr),A
+	ld A,(tx_mask)
+	ld (mmu_dack),A
+
+; Transmit the identity message.
+
+	ld A,(sm_identity)
+	ld (mmu_saddr),A
+	ld A,(tx_mask)
 	ld (mmu_dack),A
 	ret
 	
