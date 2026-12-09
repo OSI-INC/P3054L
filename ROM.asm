@@ -84,6 +84,24 @@ const cmd_buff_ptr 0x70
 const sx3x4_copy 0x030C ; Shadow of SX3X4 Control Register
 const msr_clr      0x7F ; Clear Impedance Measurement Bit
 
+; Run-Time Counter
+
+const rt_0       0x030D ; Volatile counter, LO
+const rt_1       0x030E ; Volatile counter, MID
+const rt_2       0x030F ; Volatile counter, HI
+const rt_ptr       0x10 ; Run-Time Record Pointer
+const rt_l       0x0310 ; Non-volatile counter, LO
+const rt_h       0x0311 ; Non-volatile counter, HI
+const rt_nl      0x0312 ; Complement of LO
+const rt_nh      0x0313 ; Complement of HI
+const rt_page_a    0x10 ; Even counter values
+const rt_page_b    0x20 ; Odd counter values
+const rt_rd_ptr    0x20
+const rt_rd_l    0x0320
+const rt_rd_h    0x0321
+const rt_rd_nl   0x0322
+const rt_rd_nh   0x0323
+
 ; Random Number Generator
 
 const rand_state 0x030B
@@ -277,6 +295,7 @@ const at_ack          2 ; Acknowledgements
 const at_batt         3 ; Battery Measurement
 const at_conf         4 ; Confirmation
 const at_ver          5 ; Version
+const at_runtime      6 ; Accumulated Operating Time
 
 ; -----------------------------------------------
 ; Telemetry Command Operation Codes
@@ -304,6 +323,7 @@ const op_zoff        15 ; Impedance Measurement Off, Pending
 const op_nvmwr       16 ; Non-Volatile Memory Write, Supported
 const op_flash       17 ; Lamp Flash, Supported
 const op_reset       18 ; Reset, Supported
+const op_runtime     19 ; Request Operating Time
 
 ; -----------------------------------------------
 ; Non-Volatile Memory Constants
@@ -547,6 +567,114 @@ impedance_off:
 	and A,(msr_clr)
 	ld (sx3x4_copy),A
 	ld (mmu_sx3x4),A
+	ret
+	
+; -----------------------------------------------
+; Run-Time Counter Routines
+; -----------------------------------------------
+
+; Announce accumulated operating time in units
+; of 131072 seconds (approximately 1.517 days).
+
+runtime_announce:
+	ld A,(rt_h)
+	ld (reg_C),A
+	ld A,(at_runtime)
+	jp annc_transmit
+
+; Calculate the complements of the two run-time
+; counter bytes. Write the sixteen-byte record to
+; one of two alternating NVM pages, according to
+; the least significant bit of the counter.
+
+runtime_save:
+	ld A,(rt_h)
+	xor A,(0xFF)
+	ld (rt_nh),A
+	ld A,(rt_l)
+	xor A,(0xFF)
+	ld (rt_nl),A
+
+; Select the NVM page.
+
+	ld A,(rt_l)
+	and A,(1)
+	jp z,rt_save_even
+	ld A,(rt_page_b)
+	jp rt_save_page
+rt_save_even:
+	ld A,(rt_page_a)
+rt_save_page:
+	ld (reg_L),A
+	ld A,(0)
+	ld (reg_H),A
+
+; Write one sixteen-byte page from Process RAM.
+
+	ld A,(rt_ptr)
+	push A
+	pop IX
+	ld A,(1)
+	jp nvm_wr16
+	
+; -----------------------------------------------
+; Run-Time Counter Reader
+; -----------------------------------------------
+
+; Initialize the run-time counter to zero. Read
+; both NVM records, retaining the larger valid
+; counter.
+
+runtime_read:
+	ld A,(0)
+	ld (rt_l),A
+	ld (rt_h),A
+	ld A,(rt_page_a)
+	call runtime_read_page
+	ld A,(rt_page_b)
+
+; Read and validate one run-time record. Receive
+; the NVM page address in A.
+
+runtime_read_page:
+	ld (reg_L),A
+	ld A,(nvm_addr)
+	ld (reg_H),A
+	ld A,(4)
+	ld (reg_C),A
+	ld A,(rt_rd_ptr)
+	push A
+	pop IX
+	call i2c_rd
+
+; Check both complementary bytes.
+
+	ld A,(rt_rd_l)
+	xor A,(rt_rd_nl)
+	sub A,(0xFF)
+	jp nz,runtime_read_done
+	ld A,(rt_rd_h)
+	xor A,(rt_rd_nh)
+	sub A,(0xFF)
+	jp nz,runtime_read_done
+
+; Compare the candidate counter with the existing
+; counter using sixteen-bit subtraction.
+
+	ld A,(rt_rd_l)
+	sub A,(rt_l)
+	ld A,(rt_rd_h)
+	sbc A,(rt_h)
+	jp c,runtime_read_done
+
+; Adopt the candidate counter.
+
+	ld A,(rt_rd_l)
+	ld (rt_l),A
+	ld A,(rt_rd_h)
+	ld (rt_h),A
+
+runtime_read_done:
 	ret
 
 ; -----------------------------------------------
@@ -1077,7 +1205,7 @@ boot:
     ld (mmu_rfc),A
     ld A,(calib_fck)
     ld (mmu_fck),A
-    
+
 ; Load the configuration block; and apply the loaded values
 ; to firmware registers and TMP117 and the BMA400 sensors
 ; as needed.
@@ -1134,6 +1262,16 @@ boot:
 	ld A,(calib_idl)
 	ld (rand_state),A
 		
+; Initialize the volatile run-time counter and
+; recover the non-volatile run-time counter.
+
+	ld A,(0)
+	ld (rt_0),A
+	ld (rt_1),A
+	ld (rt_2),A
+	call runtime_read
+	call runtime_announce
+    
 ; Turn off the LED, enable interrupts, release the boot
 ; clock enable, and jump to main program.
 
@@ -1612,10 +1750,10 @@ sensor_reader:
 
 ; Read the TMP117 and load into sample memory.
 	
-sd_temp:
+sr_temp:
 	ld A,(temp_xpd)
 	sub A,(0)
-	jp z,sd_temp_done
+	jp z,sr_temp_done
 	ld A,(temp_mtl)
 	add A,(1)
 	ld (temp_mtl),A
@@ -1623,7 +1761,7 @@ sd_temp:
 	adc A,(0)
 	ld (temp_mth),A
 	sub A,(temp_mpd)
-	jp nz,sd_temp_done
+	jp nz,sr_temp_done
 	ld A,(0)
 	ld (temp_mth),A
 	ld (temp_mtl),A
@@ -1632,22 +1770,22 @@ sd_temp:
 	call tmp_read
 	call sample_load16
 	call tmp_measure
-sd_temp_done:
+sr_temp_done:
 
 ; Read the enabled accelerometer coordinates when
 ; they are due for transmission. We leave the
 ; transmit indices unchanged.
 
-sd_acc:
+sr_acc:
 	ld A,(acc_xpd)
 	sub A,(0)
-	jp z,sd_acc_done
+	jp z,sr_acc_done
 	ld A,(td_idx)
 	sub A,(1)
-	jp nz,sd_acc_done
+	jp nz,sr_acc_done
 	ld A,(acc_idx)
 	sub A,(1)
-	jp nz,sd_acc_done
+	jp nz,sr_acc_done
 
 ; Initialize the I2C device address, register
 ; address, sample address, and configuration pointer.
@@ -1665,10 +1803,10 @@ sd_acc:
 ; Read each coordinate whose channel number is
 ; non-zero. Save IX while performing the I2C read.
 
-sd_acc_loop:
+sr_acc_loop:
 	ld A,(IX)
 	sub A,(0)
-	jp z,sd_acc_next
+	jp z,sr_acc_next
 	push IX
 	ld A,(2)
 	ld (reg_C),A
@@ -1692,7 +1830,7 @@ sd_acc_loop:
 ; Advance the configuration pointer, BMA400 register
 ; address, and sample memory address.
 
-sd_acc_next:
+sr_acc_next:
 	inc IX
 	ld A,(reg_L)
 	add A,(2)
@@ -1701,9 +1839,43 @@ sd_acc_next:
 	add A,(1)
 	ld (reg_D),A
 	sub A,(sm_temp)
-	jp nz,sd_acc_loop
+	jp nz,sr_acc_loop
 
-sd_acc_done:
+sr_acc_done:
+
+; Increment the run-time counter. Every 512 seconds,
+; increment the non-volatile portion of the counter,
+; save it to NVM, and announce the accumulated run-time.
+
+sr_runtime:
+	ld A,(rt_0)
+	add A,(1)
+	ld (rt_0),A
+	jp nc,sr_runtime_done
+
+	ld A,(rt_1)
+	add A,(1)
+	ld (rt_1),A
+	jp nc,sr_runtime_done
+
+	ld A,(rt_2)
+	add A,(1)
+	ld (rt_2),A
+	sub A,(8)
+	jp nz,sr_runtime_done
+	ld (rt_2),A
+
+	ld A,(rt_l)
+	add A,(1)
+	ld (rt_l),A
+	ld A,(rt_h)
+	adc A,(0)
+	ld (rt_h),A
+
+	call runtime_save
+	call runtime_announce
+
+sr_runtime_done:
 
 ; Acknowledge the sensor read request.
 
