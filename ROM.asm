@@ -5,9 +5,12 @@
 ; Addresses 0x000 to 0x0FF provide the constants 0x00 to 0xFF. 
 ; A read from any location in this range returns an eight-bit 
 ; constant equal to the lower eight bits of the address. 
-; Addresses 0x300 to 0x3FF areoccupied by the process RAM. 
+; Addresses 0x300 to 0x3FF are occupied by the process RAM. 
 ; In this region, we can read and write using the RMC5's index 
 ; register, IX, by loading IX with an offset from address 0x300.
+; In order to make more space for instructions, we have
+; refrained from using the first 32 bytes of RAM so as to
+; make space for 16 more instructions. 
 
 ; -----------------------------------------------
 ; Version Numbers
@@ -25,10 +28,8 @@ const def_fck      0x10
 const def_rf       0x05
 
 ; -----------------------------------------------
-; Constant Declarations.
-; -----------------------------------------------
-
 ; Control Register Locations
+; -----------------------------------------------
 
 const mmu_drq    0x0201
 const mmu_sr     0x0202
@@ -52,7 +53,9 @@ const mmu_i2cA1  0x0283
 const mmu_i2cZ0  0x0284
 const mmu_i2cZ1  0x0285
 
-; Working Registers
+; -----------------------------------------------
+; Working Registers and Scratch Variables
+; -----------------------------------------------
 
 const reg_B      0x0340 
 const reg_B_ptr    0x40
@@ -61,15 +64,14 @@ const reg_D      0x0342
 const reg_E      0x0343
 const reg_H      0x0344
 const reg_L      0x0345
-
-; Scratch Variables
-
 const scr_0      0x0346
 const scr_0_ptr    0x46
 const scr_1      0x0347
 const scr_1_ptr    0x47
 
-; Command Interpreter
+; -----------------------------------------------
+; Command Interpreter Variables
+; -----------------------------------------------
 
 const cmd_max_len    64
 const cmd_chsm_len    2
@@ -79,12 +81,24 @@ const cmd_opcode 0x034A
 const cmd_buff   0x0370
 const cmd_buff_ptr 0x70
 
-; Impedance Measurement
+; -----------------------------------------------
+; Miscellaneous Permanent Variables
+; -----------------------------------------------
 
-const sx3x4_copy 0x034C ; Shadow of SX3X4 Control Register
-const msr_clr      0x7F ; Clear Impedance Measurement Bit
+const sx3x4_copy 0x034C ; Shadow of mmu_sx3x4 control register
+const rand_state 0x034B ; Random number register
 
+; -----------------------------------------------
 ; Run-Time Counter
+; -----------------------------------------------
+
+; The volatile portion of the run-time counter occupies
+; three bytes. The non-volatile portion occupies two
+; bytes, followed by their complements. We reserve
+; locations 0x0350-0x035F for the sixteen-byte NVM
+; write record and 0x0360-0x0363 for the four-byte
+; NVM read buffer. We use little-endian byte ordering
+; for storage of the run-time counter.
 
 const rt_0       0x034D ; Volatile counter, LO
 const rt_1       0x034E ; Volatile counter, MID
@@ -94,17 +108,13 @@ const rt_l       0x0350 ; Non-volatile counter, LO
 const rt_h       0x0351 ; Non-volatile counter, HI
 const rt_nl      0x0352 ; Complement of LO
 const rt_nh      0x0353 ; Complement of HI
-const rt_page_a    0x10 ; Even counter values
-const rt_page_b    0x20 ; Odd counter values
-const rt_rd_ptr    0x60
-const rt_rd_l    0x0360
-const rt_rd_h    0x0361
-const rt_rd_nl   0x0362
-const rt_rd_nh   0x0363
-
-; Random Number Generator
-
-const rand_state 0x034B
+const rt_page_a    0x10 ; NVM page, even counter values
+const rt_page_b    0x20 ; NVM page, odd counter values
+const rt_rd_ptr    0x60 ; Pointer to the read buffer
+const rt_rd_l    0x0360 ; LO counter byte
+const rt_rd_h    0x0361 ; HI counter byte
+const rt_rd_nl   0x0362 ; LO negated byte
+const rt_rd_nh   0x0363 ; HI negated byte
 
 ; -----------------------------------------------
 ; Calibration Block
@@ -180,8 +190,9 @@ const conf_r08   0x03C8
 const td_idx     0x03C9 ; Telemetry Dispatch Index
 const td_pd      0x03CA ; Telemetry Dispatch Period
 
-; The DC input value chooses AC or DC coupling for X1-X3.
-; If 0x00, we have AC coupling. If 0x01, DC coupling.
+; Bit zero of the DC input value chooses AC or DC
+; coupling for X1-X3. If cleared, we have AC coupling.
+; If set, we have DC coupling.
 
 const dc_in      0x03CB ; X1-X3 DC-Coupled
 
@@ -241,9 +252,9 @@ const conf_r1F   0x03DF
 ; period is in multiples of 250 ms. We have a two-byte timer
 ; that is incremented by the Sensor Reader, nominally 1024
 ; times per second. When its HI byte equals the measurement
-; period, we read the sensor and initiate another conversion.
-; A transmit period of zero disables both measurement and
-; transmission.
+; period, we clear the timer, read the sensor, and initiate
+; another conversion. A transmit period of zero disables
+; periodic measurement and transmission.
 
 const temp_xch   0x03E0 ; Transmit Channel 
 const temp_xpd   0x03E1 ; Transmit Period
@@ -265,7 +276,7 @@ const conf_r27   0x03E7
 ; the BMA400 sensor with three bytes specifying its power
 ; mode, dynamic range, oversampling, and output data filter.
 
-const acc_xch_ptr  0xE8 ; Pointer to Channel X Channel
+const acc_xch_ptr  0xE8 ; Pointer to X Transmit Channel
 const acc_xch    0x03E8 ; Transmit Channel for X
 const acc_ych    0x03E9 ; Transmit Channel for Y
 const acc_zch    0x03EA ; Transmit Channel for Z
@@ -275,10 +286,12 @@ const acc_state  0x03ED ; CONFIG0, Power Mode.
 const acc_range  0x03EE ; CONFIG1, Dynamic Range.
 const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 
-; Configuration of the NVM Transmission. Each transmit
-; sample is a new byte read from the NVM, in which the top
-; byte is the byte read and the bottom byte is the bottom
-; eight bits of the address.
+; Configuration of NVM telemetry, which is not supported
+; by P3054L. We reserve these locations for compatibility
+; with the programmable transmitter firmware. Each NVM
+; transmit sample will contain the byte read in its HI
+; byte and the bottom eight bits of the NVM address in
+; its LO byte.
 
 const nvm_xch    0x03F0 ; Transmit Channel
 const nvm_xpd    0x03F1 ; Transmit Period
@@ -314,16 +327,16 @@ const op_pgld         6 ; Program Load, Unsupported
 const op_pgon         7 ; Program On, Unsupported
 const op_pgoff        8 ; Program Off, Unsupported
 const op_pgrst        9 ; Program Reset, Unsupported
-const opo_shdn       10 ; Shutdown Device, Unsupported
+const op_shdn        10 ; Shutdown Device, Unsupported
 const op_ver         11 ; Request Version, supported
 const op_ton         12 ; Telemetry Protocol On, Unsupported
 const op_toff        13 ; Telemetry Protocol Off, Unsupported
-const op_zon         14 ; Impedance Measurement On, Pending
-const op_zoff        15 ; Impedance Measurement Off, Pending
+const op_zon         14 ; Impedance Measurement On, Supported
+const op_zoff        15 ; Impedance Measurement Off, Supported
 const op_nvmwr       16 ; Non-Volatile Memory Write, Supported
 const op_flash       17 ; Lamp Flash, Supported
 const op_reset       18 ; Reset, Supported
-const op_runtime     19 ; Request Operating Time
+const op_runtime     19 ; Request Operating Time, Pending
 
 ; -----------------------------------------------
 ; Non-Volatile Memory Constants
@@ -406,7 +419,7 @@ const sm_payload   0x0E ; Announcement Payload Message
 const sm_identity  0x0F ; Announcement Identity Message
 
 ; -----------------------------------------------
-; Bit Masks for Control Registers.
+; Bit Masks and Bit Clears for Control Registers.
 ; -----------------------------------------------
 
 const sdrstacc_mask  0x01
@@ -423,6 +436,7 @@ const booting_mask   0x02
 const tp_mask        0x80
 const dc_mask        0x40
 const msr_mask       0x80
+const msr_clr        0x7F
 const led_mask       0x01
 const mck_mask       0x01
 const rck_mask       0x02
@@ -530,8 +544,11 @@ delay_ms_done:
 ; Pseudo-Random Number Generator
 ; -----------------------------------------------	
 
-; Advance the pseudo-random number generator.
-; Return the new random number in A.
+; Advance the eight-bit Galois linear feedback shift
+; register with feedback mask 0xB8. Return the new
+; pseudo-random number in A. The sequence repeats
+; after 255 iterations. The initial state must be
+; non-zero. Modifies A and F.
 
 random_byte:
 	ld A,(rand_state)
@@ -547,6 +564,10 @@ random_save:
 ; Impedance Measurement Routines
 ; -----------------------------------------------
 
+; Announce Zon immediately before enabling impedance
+; measurement. Preserve the existing AC or DC coupling
+; and ADC shift values.
+
 impedance_on:
 	ld A,(op_zon)
 	ld (reg_C),A
@@ -557,6 +578,10 @@ impedance_on:
 	ld (sx3x4_copy),A
 	ld (mmu_sx3x4),A
 	ret
+
+; Announce Zoff immediately before disabling impedance
+; measurement. Preserve the existing AC or DC coupling
+; and ADC shift values.
 
 impedance_off:
 	ld A,(op_zoff)
@@ -637,9 +662,9 @@ nvm_wr16_done:
 ; Sample Register Write Routines
 ; -----------------------------------------------
 
-; The four routines below are one routine with four
+; The five routines below are one routine with five
 ; entry points. Assume that they modify A, F, reg_B,
-; reg_C, and reg_E. The routines assume that the 
+; reg_C, and reg_E. The routines assume that the
 ; sample memory address has been assigned correctly.
 
 ; Receive a signed 12-bit measurement in reg_B:reg_C.
@@ -812,8 +837,10 @@ bma_wr:
 ; Run-Time Counter Routines
 ; -----------------------------------------------
 
-; Announce accumulated operating time in units
-; of 131072 seconds (approximately 1.517 days).
+; Announce the LO byte of the non-volatile run-time
+; counter, which increments every four seconds during
+; accelerated testing. In production, we transmit the
+; HI byte in units of 131072 seconds (1.517 days).
 
 runtime_announce:
 	ld A,(rt_l)
@@ -858,7 +885,9 @@ rt_save_page:
 	
 ; Initialize the run-time counter to zero. Read
 ; both NVM records, retaining the larger valid
-; counter.
+; counter. We do not accommodate rollover of the
+; sixteen-bit non-volatile counter, which occurs
+; after approximately 388 days in production.
 
 runtime_read:
 	ld A,(0)
@@ -1187,8 +1216,8 @@ boot:
 	ld A,(led_mask)
 	ld (mmu_led),A
 
-; Clear the command buffer pointer in anticipation of the
-; first command.
+; Clear the command buffer byte count in anticipation
+; of the first command.
 
 	ld A,(0)
 	ld (cmd_cnt),A
@@ -1258,8 +1287,9 @@ boot:
 	ld A,(calib_idl)
 	ld (rand_state),A
 		
-; Initialize the volatile run-time counter and
-; recover the non-volatile run-time counter.
+; Initialize the volatile run-time counter, recover
+; the non-volatile run-time counter from NVM, and
+; announce the accumulated operating time.
 
 	ld A,(0)
 	ld (rt_0),A
@@ -1525,14 +1555,11 @@ check_zoff_end:
 ; Write sixteen-byte pages to NVM. We read the number
 ; of bytes to write and rotate right four times to
 ; effect a division by sixteen. We read the NVM address
-; the pages should be written to. By this time, IX is
-; pointing to the first data byte, so we can read the
-; bytes directly from the command buffer and into the
-; NVM using our nvm_wr16 routine, which we call once
-; for each page to be written. Each call to nvm_wr16
-; advances IX by sixteen locations. At the end of the
-; instruction execution, we return to the start of the
-; command interpreter loop.
+; at which we should start writing. By this time, IX
+; points to the first data byte. We call nvm_wr16 once
+; to write all the pages, advancing IX by sixteen
+; locations for each page. We acknowledge the command
+; and return to the command interpreter loop.
 
 check_nvmwr:
 	ld A,(cmd_opcode)
@@ -1639,17 +1666,17 @@ cmd_done:
 	ret
 	
 ; -----------------------------------------------
-; Transmit an Annoucement
+; Transmit an Announcement
 ; -----------------------------------------------
 
-; Receive the auxiliary field address in A and the 
-; metadata byte in reg_C. Modifies A, F, reg_B, and 
+; Receive the auxiliary field address in A and the
+; metadata byte in reg_C. Modifies A, F, reg_B, and
 ; reg_C. Preserves IX. We can enter the routine at
-; two points. The first sets up an acknowledgement 
-; and modifies reg_C but does not use its incoming
-; value. The second is a more general-purpose 
-; that uses reg_C for the field address of the
-; payload message.
+; two points. The first, annc_ack, constructs an
+; acknowledgement of the current command opcode.
+; The second, annc_transmit, transmits an announcement
+; using the field address and metadata supplied by
+; the calling routine.
 
 ; Acknowledge execution of the current command opcode.
 
@@ -1735,12 +1762,14 @@ annc_transmit:
 ; Sensor Reader
 ; -----------------------------------------------
 
-; The Sensor Reader checks to see if we need to read
-; from the thermometer, accelerometer, or NVM. It
-; performs the readouts and sample memory operations
-; required by the telemetry protocol for these devices.
-; Acquisition and accumulation of ADC samples take place
-; autonomously in firmware.
+; The Sensor Reader reads the thermometer and the
+; enabled accelerometer coordinates as required by
+; the telemetry protocol, storing their measurements
+; in Sample Memory. It also maintains the run-time
+; counter, periodically saving the accumulated time
+; to NVM and announcing it. Acquisition and accumulation
+; of ADC samples take place autonomously in firmware.
+; The Sensor Reader runs nominally 1024 times per second.
 
 sensor_reader:
 
@@ -1839,12 +1868,11 @@ sr_acc_next:
 
 sr_acc_done:
 
-; Increment the run-time counter. Every 512 seconds,
-; increment the non-volatile portion of the counter,
-; save it to NVM, and announce the accumulated run-time.
-
-; Increment the non-volatile run-time counter every
-; four seconds for accelerated testing.
+; Increment the run-time counter. For accelerated
+; testing, we increment the non-volatile portion
+; every four seconds, save it to NVM, and announce
+; the accumulated run-time. In production, the
+; increment period will be 512 seconds.
 
 sr_runtime:
 	ld A,(rt_0)

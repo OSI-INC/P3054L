@@ -108,12 +108,19 @@
 -- 1024 SPS readout. Add shift values for X1-X4 to the 
 -- control registers, packing them in so they will fit with
 -- our efficient addressing. Add MCUSTOP to stop PCK when
--- the ADC Reader or Message Transmitter are running. Now \
+-- the ADC Reader or Message Transmitter are running. Now
 -- 627 LUTs.
 
 -- V2.14 [09-DEC-26] Expand Command Interpreter, add 
 -- announcements with built-in warm-up. Add RCK tick delay
--- and pseudo-random number generator.
+-- and pseudo-random number generator. Add accelerometer
+-- readout and transmission. Add run-time counter. Move-- RAM up 32 locations to make space for 16 more instructions.
+-- Size 627 LUTs, 902 instructions and 180 bytes. The run-time
+-- counter is accelerated for testing: reporting every 4 
+-- seconds. All planned functions in place except for 
+-- scheduled impedance measurement. But do have command
+-- invoked impedance measurement. Add op_runtime to announce
+-- run-time counter.
 
 library ieee;
 use ieee.std_logic_1164.all;
