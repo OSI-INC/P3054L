@@ -570,114 +570,6 @@ impedance_off:
 	ret
 	
 ; -----------------------------------------------
-; Run-Time Counter Routines
-; -----------------------------------------------
-
-; Announce accumulated operating time in units
-; of 131072 seconds (approximately 1.517 days).
-
-runtime_announce:
-	ld A,(rt_h)
-	ld (reg_C),A
-	ld A,(at_runtime)
-	jp annc_transmit
-
-; Calculate the complements of the two run-time
-; counter bytes. Write the sixteen-byte record to
-; one of two alternating NVM pages, according to
-; the least significant bit of the counter.
-
-runtime_save:
-	ld A,(rt_h)
-	xor A,(0xFF)
-	ld (rt_nh),A
-	ld A,(rt_l)
-	xor A,(0xFF)
-	ld (rt_nl),A
-
-; Select the NVM page.
-
-	ld A,(rt_l)
-	and A,(1)
-	jp z,rt_save_even
-	ld A,(rt_page_b)
-	jp rt_save_page
-rt_save_even:
-	ld A,(rt_page_a)
-rt_save_page:
-	ld (reg_L),A
-	ld A,(0)
-	ld (reg_H),A
-
-; Write one sixteen-byte page from Process RAM.
-
-	ld A,(rt_ptr)
-	push A
-	pop IX
-	ld A,(1)
-	jp nvm_wr16
-	
-; -----------------------------------------------
-; Run-Time Counter Reader
-; -----------------------------------------------
-
-; Initialize the run-time counter to zero. Read
-; both NVM records, retaining the larger valid
-; counter.
-
-runtime_read:
-	ld A,(0)
-	ld (rt_l),A
-	ld (rt_h),A
-	ld A,(rt_page_a)
-	call runtime_read_page
-	ld A,(rt_page_b)
-
-; Read and validate one run-time record. Receive
-; the NVM page address in A.
-
-runtime_read_page:
-	ld (reg_L),A
-	ld A,(nvm_addr)
-	ld (reg_H),A
-	ld A,(4)
-	ld (reg_C),A
-	ld A,(rt_rd_ptr)
-	push A
-	pop IX
-	call i2c_rd
-
-; Check both complementary bytes.
-
-	ld A,(rt_rd_l)
-	xor A,(rt_rd_nl)
-	sub A,(0xFF)
-	jp nz,runtime_read_done
-	ld A,(rt_rd_h)
-	xor A,(rt_rd_nh)
-	sub A,(0xFF)
-	jp nz,runtime_read_done
-
-; Compare the candidate counter with the existing
-; counter using sixteen-bit subtraction.
-
-	ld A,(rt_rd_l)
-	sub A,(rt_l)
-	ld A,(rt_rd_h)
-	sbc A,(rt_h)
-	jp c,runtime_read_done
-
-; Adopt the candidate counter.
-
-	ld A,(rt_rd_l)
-	ld (rt_l),A
-	ld A,(rt_rd_h)
-	ld (rt_h),A
-
-runtime_read_done:
-	ret
-
-; -----------------------------------------------
 ; Non-Volatile Memory Write Routine
 ; -----------------------------------------------
 
@@ -916,6 +808,110 @@ bma_wr:
 	pop IX
 	jp i2c_wr
 	
+; -----------------------------------------------
+; Run-Time Counter Routines
+; -----------------------------------------------
+
+; Announce accumulated operating time in units
+; of 131072 seconds (approximately 1.517 days).
+
+runtime_announce:
+	ld A,(rt_l)
+	ld (reg_C),A
+	ld A,(at_runtime)
+	jp annc_transmit
+	
+; Calculate the complements of the two run-time
+; counter bytes. Write the sixteen-byte record to
+; one of two alternating NVM pages, according to
+; the least significant bit of the counter.
+
+runtime_save:
+	ld A,(rt_h)
+	xor A,(0xFF)
+	ld (rt_nh),A
+	ld A,(rt_l)
+	xor A,(0xFF)
+	ld (rt_nl),A
+
+; Select the NVM page.
+
+	ld A,(rt_l)
+	and A,(1)
+	jp z,rt_save_even
+	ld A,(rt_page_b)
+	jp rt_save_page
+rt_save_even:
+	ld A,(rt_page_a)
+rt_save_page:
+	ld (reg_L),A
+	ld A,(0)
+	ld (reg_H),A
+
+; Write one sixteen-byte page from Process RAM.
+
+	ld A,(rt_ptr)
+	push A
+	pop IX
+	ld A,(1)
+	jp nvm_wr16
+	
+; Initialize the run-time counter to zero. Read
+; both NVM records, retaining the larger valid
+; counter.
+
+runtime_read:
+	ld A,(0)
+	ld (rt_l),A
+	ld (rt_h),A
+	ld A,(rt_page_a)
+	call runtime_read_page
+	ld A,(rt_page_b)
+
+; Read and validate one run-time record. Receive
+; the NVM page address in A.
+
+runtime_read_page:
+	ld (reg_L),A
+	ld A,(nvm_addr)
+	ld (reg_H),A
+	ld A,(4)
+	ld (reg_C),A
+	ld A,(rt_rd_ptr)
+	push A
+	pop IX
+	call i2c_rd
+
+; Check both complementary bytes.
+
+	ld A,(rt_rd_l)
+	xor A,(rt_rd_nl)
+	sub A,(0xFF)
+	jp nz,runtime_read_done
+	ld A,(rt_rd_h)
+	xor A,(rt_rd_nh)
+	sub A,(0xFF)
+	jp nz,runtime_read_done
+
+; Compare the candidate counter with the existing
+; counter using sixteen-bit subtraction.
+
+	ld A,(rt_rd_l)
+	sub A,(rt_l)
+	ld A,(rt_rd_h)
+	sbc A,(rt_h)
+	jp c,runtime_read_done
+
+; Adopt the candidate counter.
+
+	ld A,(rt_rd_l)
+	ld (rt_l),A
+	ld A,(rt_rd_h)
+	ld (rt_h),A
+
+runtime_read_done:
+	ret
+
 ; -----------------------------------------------
 ; Interrupt Service Routine.
 ; -----------------------------------------------
@@ -1847,6 +1843,9 @@ sr_acc_done:
 ; increment the non-volatile portion of the counter,
 ; save it to NVM, and announce the accumulated run-time.
 
+; Increment the non-volatile run-time counter every
+; four seconds for accelerated testing.
+
 sr_runtime:
 	ld A,(rt_0)
 	add A,(1)
@@ -1856,14 +1855,9 @@ sr_runtime:
 	ld A,(rt_1)
 	add A,(1)
 	ld (rt_1),A
-	jp nc,sr_runtime_done
-
-	ld A,(rt_2)
-	add A,(1)
-	ld (rt_2),A
-	sub A,(8)
+	sub A,(16)
 	jp nz,sr_runtime_done
-	ld (rt_2),A
+	ld (rt_1),A
 
 	ld A,(rt_l)
 	add A,(1)
