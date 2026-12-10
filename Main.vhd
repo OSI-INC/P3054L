@@ -126,6 +126,13 @@
 -- Prune instructions from code, add more tail calls. Now
 -- fits in exactly 928 instructions.
 
+-- V2.16 [10-DEC-26] Expand and fix default configuration in
+-- firmware. Move RAM use to top 128 Bytes. Now have 960
+-- instruction locations and 923 are used. Logic 627 LUTs.
+-- Restrict incoming NVM write commands to one page of 
+-- sixteen bytes. Working, current consumption table tests
+-- completed. 
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

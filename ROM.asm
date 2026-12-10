@@ -60,36 +60,36 @@ const mmu_i2cZ1  0x0285
 ; Working Registers and Scratch Variables
 ; -----------------------------------------------
 
-const reg_B      0x0340 
-const reg_B_ptr    0x40
-const reg_C      0x0341
-const reg_D      0x0342
-const reg_E      0x0343
-const reg_H      0x0344
-const reg_L      0x0345
-const scr_0      0x0346
-const scr_0_ptr    0x46
-const scr_1      0x0347
-const scr_1_ptr    0x47
+const reg_B      0x0387
+const reg_B_ptr    0x87
+const reg_C      0x0388
+const reg_D      0x0389
+const reg_E      0x038A
+const reg_H      0x038B
+const reg_L      0x038C
+const scr_0      0x038D
+const scr_0_ptr    0x8D
+const scr_1      0x038E
+const scr_1_ptr    0x8E
 
 ; -----------------------------------------------
 ; Command Interpreter Variables
 ; -----------------------------------------------
 
-const cmd_max_len    64
+const cmd_max_len    32
 const cmd_chsm_len    2
-const cmd_cnt    0x0348
-const cmd_end    0x0349
-const cmd_opcode 0x034A
-const cmd_buff   0x0370
-const cmd_buff_ptr 0x70
+const cmd_cnt    0x03B6
+const cmd_end    0x03B7
+const cmd_opcode 0x03B8
+const cmd_buff   0x0390
+const cmd_buff_ptr 0x90
 
 ; -----------------------------------------------
 ; Miscellaneous Permanent Variables
 ; -----------------------------------------------
 
-const sx3x4_copy 0x034C ; Shadow of mmu_sx3x4 control register
-const rand_state 0x034B ; Random number register
+const sx3x4_copy 0x038F ; Shadow of mmu_sx3x4 control register
+const rand_state 0x03B9 ; Random number register
 
 ; -----------------------------------------------
 ; Run-Time Counter
@@ -103,21 +103,21 @@ const rand_state 0x034B ; Random number register
 ; NVM read buffer. We use little-endian byte ordering
 ; for storage of the run-time counter.
 
-const rt_0       0x034D ; Volatile counter, LO
-const rt_1       0x034E ; Volatile counter, MID
-const rt_2       0x034F ; Volatile counter, HI
-const rt_ptr       0x50 ; Run-Time Record Pointer
-const rt_l       0x0350 ; Non-volatile counter, LO
-const rt_h       0x0351 ; Non-volatile counter, HI
-const rt_nl      0x0352 ; Complement of LO
-const rt_nh      0x0353 ; Complement of HI
+const rt_ptr       0x80 ; Run-Time Record Pointer
+const rt_l       0x0380 ; Non-volatile counter, LO
+const rt_h       0x0381 ; Non-volatile counter, HI
+const rt_nl      0x0382 ; Complement of LO
+const rt_nh      0x0383 ; Complement of HI
+const rt_0       0x0384 ; Volatile counter, LO
+const rt_1       0x0385 ; Volatile counter, MID
+const rt_2       0x0386 ; Volatile counter, HI
 const rt_page_a    0x10 ; NVM page, even counter values
 const rt_page_b    0x20 ; NVM page, odd counter values
-const rt_rd_ptr    0x60 ; Pointer to the read buffer
-const rt_rd_l    0x0360 ; LO counter byte
-const rt_rd_h    0x0361 ; HI counter byte
-const rt_rd_nl   0x0362 ; LO negated byte
-const rt_rd_nh   0x0363 ; HI negated byte
+const rt_rd_ptr    0xBA ; Pointer to the read buffer
+const rt_rd_l    0x03BA ; Counter from NVM, LO
+const rt_rd_h    0x03BB ; Counter from NVM, HI
+const rt_rd_nl   0x03BC ; Negated counter from NVM, HI
+const rt_rd_nh   0x03BD ; Negated counter from NVM, LO
 
 ; -----------------------------------------------
 ; Calibration Block
@@ -248,12 +248,11 @@ const x4_idx     0x03DB ; X4 Transmit Index
 
 const z_mask     0x03DC ; Scheduled Measurement Period Mask
 const z_disable    0x80 ; Disable Scheduled Measurement
-const z_state    0x0364 ; Scheduled Measurement State
+const z_state    0x03DD ; Scheduled Measurement State
 const z_duration     16 ; Measurement Duration, x250 ms
 
 ; Some reserved bytes.
 
-const conf_r1D   0x03DD
 const conf_r1E   0x03DE
 const conf_r1F   0x03DF
 
@@ -265,8 +264,8 @@ const conf_r1F   0x03DF
 ; another conversion. A transmit period of zero disables
 ; periodic measurement and transmission.
 
-const temp_xch   0x03E0 ; Transmit Channel 
-const temp_xpd   0x03E1 ; Transmit Period
+const temp_txch   0x03E0 ; Transmit Channel 
+const temp_txpd  0x03E1 ; Transmit Period
 const temp_idx   0x03E2 ; Transmit Index
 const temp_mpd   0x03E3 ; Measurement Period, x250 ms
 const temp_mth   0x03E4 ; Measurement Timer, HI
@@ -289,7 +288,7 @@ const acc_xch_ptr  0xE8 ; Pointer to X Transmit Channel
 const acc_xch    0x03E8 ; Transmit Channel for X
 const acc_ych    0x03E9 ; Transmit Channel for Y
 const acc_zch    0x03EA ; Transmit Channel for Z
-const acc_xpd    0x03EB ; Transmit Period
+const acc_txpd   0x03EB ; Transmit Period
 const acc_idx    0x03EC ; Transmit Index
 const acc_state  0x03ED ; CONFIG0, Power Mode.
 const acc_range  0x03EE ; CONFIG1, Dynamic Range.
@@ -302,8 +301,8 @@ const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 ; byte and the bottom eight bits of the NVM address in
 ; its LO byte.
 
-const nvm_xch    0x03F0 ; Transmit Channel
-const nvm_xpd    0x03F1 ; Transmit Period
+const nvm_txch   0x03F0 ; Transmit Channel
+const nvm_txpd   0x03F1 ; Transmit Period
 const nvm_idx    0x03F2 ; Index
 const nvm_xah    0x03F3 ; Transmit Address, HI
 const nvm_xal    0x03F4 ; Transmit Address, LO
@@ -1147,63 +1146,69 @@ configuration_reader:
 	ret
 
 ; Invalid configuration key. Establish default
-; configuration in Process RAM.
+; configuration in Process RAM. The following
+; assingments are compressed by re-using constants
+; in a way that obscures the intent. We have 
+; endeavored to clarify in our comments.
 
 conf_default:
-	ld A,(4)
-	ld (td_pd),A
-	ld (td_idx),A
-	ld A,(0x01)
-	ld (dc_in),A
-		
-	ld A,(2)
-	ld (x1_scfg),A
-	ld (x2_scfg),A
-	ld (x3_scfg),A
-	ld (x4_scfg),A
-	
-	ld A,(1)
-	ld (x1_xch),A
-	ld A,(2)
-	ld (x2_xch),A
-	ld A,(3)
-	ld (x3_xch),A
-	ld A,(4)
-	ld (x4_xch),A
-	
-	ld A,(1)
-	ld (x1_xpd),A
-	ld (x1_idx),A
-	ld (x2_xpd),A
-	ld (x2_idx),A
-	ld (x3_xpd),A
-	ld (x3_idx),A
-	ld (x4_xpd),A
-	ld (x4_idx),A
-	
-	ld A,(9)
-	ld (temp_xch),A
-	ld A,(8)
-	ld (temp_xpd),A
-	ld (temp_idx),A
-	ld (temp_mpd),A
-	
 	ld A,(0)
-	ld (temp_mth),A
-	ld (temp_mtl),A
-	ld (acc_xpd),A
-	ld (nvm_xpd),A	
-	
-	ld A,(bma_r2g)
-	ld (acc_range),A
-	ld A,(bma_f1)
-	ld (acc_rate),A
+	ld (temp_mth),A  ; zero measurement timer HI
+	ld (temp_mtl),A  ; zero measurement timer LO
+	ld (z_state),A   ; no startup impedance check
+	ld (acc_rate),A  ; acc use filter one
+
+	ld A,(1)
+	ld (x1_xch),A    ; X1 on channel 1
+	ld (x1_xpd),A    ; X1 period is dispatch period
+	ld (x1_idx),A    ; X1 index init to one
+	ld (x2_xpd),A    ; X2 period is dispatch period
+	ld (x2_idx),A    ; X2 index init to one
+	ld (x3_xpd),A    ; X3 period is dispatch period
+	ld (x3_idx),A    ; X3 index init to one
+	ld (x4_xpd),A    ; X4 period is dispatch period
+	ld (x4_idx),A    ; X4 index init to one
+	ld (dc_in),A     ; DC coupling
+	ld (acc_idx),A   ; acc index init to one
+
+	ld A,(2)
+	ld (x1_scfg),A   ; two left shifts for X1 samples
+	ld (x2_scfg),A   ; two left shifts for X2 samples
+	ld (x3_scfg),A   ; two left shifts for X3 samples
+	ld (x4_scfg),A   ; two left shifts for X4 samples
+	ld (x2_xch),A    ; X2 on channel 2
+
+	ld A,(3)
+	ld (x3_xch),A    ; X3 on channel 3
+
+	ld A,(4)
+	ld (td_pd),A     ; dispatch period 4 / 1024 s
+	ld (td_idx),A    ; dispatch index init to period
+	ld (x4_xch),A    ; X4 on channel 4
+
+	ld A,(5)
+	ld (acc_xch),A   ; x acc on channel 5
+
+	ld A,(6)
+	ld (acc_ych),A   ; y acc on channel 6
+	ld (acc_range),A ; acc_range = bma_r2g
+
+	ld A,(7)
+	ld (acc_zch),A   ; z acc on channel 7
+
+	ld A,(8)
+	ld (temp_txpd),A ; temp period 8 * dispatch period
+	ld (temp_idx),A  ; init temp index to period
+	ld (temp_mpd),A  ; temp measurement period 8 * 250 ms
+	ld (acc_txpd),A  ; acc transmit 8 * dispatch
+	ld (temp_txch),A ; temperature channel 8
+
 	ld A,(bma_lpm3)
-	ld (acc_state),A
-	
+	ld (acc_state),A ; Low-power mode, OSR 3, for CONFIG0
+
 	ld A,(z_disable)
-	ld (z_mask),A
-	
+	ld (z_mask),A    ; Disable impedance scheduling
+		
 	ret
     
 ; -----------------------------------------------
@@ -1305,11 +1310,11 @@ boot:
 	call runtime_read
 	call runtime_announce
    
-; Set the scheduled impedance measurement state to
-; show now measurement has yet been made.
+; Clear the command buffer byte count in anticipation
+; of the first command.
 
-	ld A,(1)
-	ld (z_state),A
+	ld A,(0)
+	ld (cmd_cnt),A
 	
 ; Turn off the LED, enable interrupts, release the boot
 ; clock enable, and jump to main program.
@@ -1412,18 +1417,18 @@ td_adc_done:
 ; Transmit temperature measurement.
 
 td_temp:
-	ld A,(temp_xpd)
+	ld A,(temp_txpd)
 	sub A,(0)
 	jp z,td_temp_done
 	ld A,(temp_idx)
 	sub A,(1)
 	ld (temp_idx),A
 	jp nz,td_temp_done
-	ld A,(temp_xpd)
+	ld A,(temp_txpd)
 	ld (temp_idx),A
 	ld A,(sm_temp)
 	ld (mmu_saddr),A
-	ld A,(temp_xch)
+	ld A,(temp_txch)
 	ld (mmu_xch),A
 	ld A,(tx_mask)
 	ld (mmu_dack),A
@@ -1434,14 +1439,14 @@ td_temp_done:
 ; A zero channel number disables a coordinate.
 
 td_acc:
-	ld A,(acc_xpd)
+	ld A,(acc_txpd)
 	sub A,(0)
 	jp z,td_acc_done
 	ld A,(acc_idx)
 	sub A,(1)
 	ld (acc_idx),A
 	jp nz,td_acc_done
-	ld A,(acc_xpd)
+	ld A,(acc_txpd)
 	ld (acc_idx),A
 
 ; Initialize the sample memory address and the
@@ -1565,13 +1570,11 @@ check_zoff:
 	jp cmd_loop
 check_zoff_end:
 
-; Write sixteen-byte pages to NVM. We read the number
-; of bytes to write and rotate right four times to
-; effect a division by sixteen. We read the NVM address
-; at which we should start writing. By this time, IX
-; points to the first data byte. We call nvm_wr16 once
-; to write all the pages, advancing IX by sixteen
-; locations for each page. We acknowledge the command
+; Write one sixteen-byte page to NVM. Reject the
+; command if the specified byte count is not sixteen.
+; Read the NVM address into reg_H:reg_L. By this time,
+; IX points to the first data byte in the command
+; buffer. Write one page, acknowledge the command,
 ; and return to the command interpreter loop.
 
 check_nvmwr:
@@ -1580,20 +1583,15 @@ check_nvmwr:
 	jp nz,check_nvmwr_end
 	ld A,(IX)
 	inc IX
-	clrf
-	rr A
-	rr A
-	rr A
-	rr A
-	and A,(0x0F)
-	ld (reg_E),A
+	sub A,(nvm_page_len)
+	jp nz,cmd_done
 	ld A,(IX)
 	inc IX
 	ld (reg_H),A
 	ld A,(IX)
 	inc IX
 	ld (reg_L),A
-	ld A,(reg_E)
+	ld A,(1)
 	call nvm_wr16
 	call annc_ack
 	jp cmd_loop
@@ -1795,7 +1793,7 @@ sensor_reader:
 ; Read the TMP117 and load into sample memory.
 	
 sr_temp:
-	ld A,(temp_xpd)
+	ld A,(temp_txpd)
 	sub A,(0)
 	jp z,sr_temp_done
 	ld A,(temp_mtl)
@@ -1821,7 +1819,7 @@ sr_temp_done:
 ; transmit indices unchanged.
 
 sr_acc:
-	ld A,(acc_xpd)
+	ld A,(acc_txpd)
 	sub A,(0)
 	jp z,sr_acc_done
 	ld A,(td_idx)
