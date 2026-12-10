@@ -122,6 +122,10 @@
 -- invoked impedance measurement. Add op_runtime to announce
 -- run-time counter.
 
+-- V2.15 [10-DEC-26] Add scheduled impedance measurement. 
+-- Prune instructions from code, add more tail calls. Now
+-- fits in exactly 928 instructions.
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
