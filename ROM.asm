@@ -10,7 +10,10 @@
 ; register, IX, by loading IX with an offset from address 0x300.
 ; In order to make more space for instructions, we have
 ; refrained from using the first 32 bytes of RAM so as to
-; make space for 16 more instructions. 
+; make space for 16 more instructions. We have also worked hard
+; to reduce the code size, including using tail calls whenever
+; we can, so if you see a jump where you expect a return, it's
+; a tail call.
 
 ; -----------------------------------------------
 ; Version Numbers
@@ -241,9 +244,15 @@ const x4_xch     0x03D9 ; X4 Transmit Channel Number
 const x4_xpd     0x03DA ; X4 Transmit Period
 const x4_idx     0x03DB ; X4 Transmit Index
 
+; Scheduled Impedance Measurement
+
+const z_mask     0x03DC ; Scheduled Measurement Period Mask
+const z_disable    0x80 ; Disable Scheduled Measurement
+const z_state    0x0364 ; Scheduled Measurement State
+const z_duration     16 ; Measurement Duration, x250 ms
+
 ; Some reserved bytes.
 
-const conf_r1C   0x03DC
 const conf_r1D   0x03DD
 const conf_r1E   0x03DE
 const conf_r1F   0x03DF
@@ -767,9 +776,7 @@ tmp_measure:
 	ld A,(scr_0_ptr)
 	push A
 	pop IX
-	call i2c_wr
-	ld A,(0)
-	ret
+	jp i2c_wr
 	
 ; -----------------------------------------------
 ; BMA400 Configuration Routine
@@ -861,20 +868,17 @@ runtime_save:
 	xor A,(0xFF)
 	ld (rt_nl),A
 
-; Select the NVM page.
+; Select the NVM page using the complemented parity.
 
-	ld A,(rt_l)
 	and A,(1)
-	jp z,rt_save_even
 	ld A,(rt_page_b)
-	jp rt_save_page
-rt_save_even:
+	jp z,rt_save_page
 	ld A,(rt_page_a)
 rt_save_page:
 	ld (reg_L),A
 	ld A,(0)
 	ld (reg_H),A
-
+	
 ; Write one sixteen-byte page from Process RAM.
 
 	ld A,(rt_ptr)
@@ -1197,6 +1201,9 @@ conf_default:
 	ld A,(bma_lpm3)
 	ld (acc_state),A
 	
+	ld A,(z_disable)
+	ld (z_mask),A
+	
 	ret
     
 ; -----------------------------------------------
@@ -1297,7 +1304,13 @@ boot:
 	ld (rt_2),A
 	call runtime_read
 	call runtime_announce
-    
+   
+; Set the scheduled impedance measurement state to
+; show now measurement has yet been made.
+
+	ld A,(1)
+	ld (z_state),A
+	
 ; Turn off the LED, enable interrupts, release the boot
 ; clock enable, and jump to main program.
 
@@ -1648,13 +1661,19 @@ check_ver:
 	jp cmd_loop
 check_ver_end:
 
-; Unrecognized opcode. Terminate interpretation. If
-; code space is tight, we can eliminate this jump,
-; but right now it makes clear how we handle an 
-; unrecognised opcode: we abandon interpretation.
+; Announce the accumulated operating time.
 
-	jp cmd_done
-	
+check_runtime:
+	ld A,(cmd_opcode)
+	sub A,(op_runtime)
+	jp nz,check_runtime_end
+	call runtime_announce
+	jp cmd_loop
+check_runtime_end:
+
+; If we pass through here, we have an unrecognized 
+; opcode. Terminate interpretation.
+
 ; Acknowledge the command processing request and
 ; return.
 
@@ -1868,11 +1887,9 @@ sr_acc_next:
 
 sr_acc_done:
 
-; Increment the run-time counter. For accelerated
-; testing, we increment the non-volatile portion
-; every four seconds, save it to NVM, and announce
-; the accumulated run-time. In production, the
-; increment period will be 512 seconds.
+; Increment the run-time counter. Every 250 ms,
+; check for completion of a scheduled impedance
+; measurement.
 
 sr_runtime:
 	ld A,(rt_0)
@@ -1883,10 +1900,44 @@ sr_runtime:
 	ld A,(rt_1)
 	add A,(1)
 	ld (rt_1),A
-	sub A,(16)
-	jp nz,sr_runtime_done
-	ld (rt_1),A
+	jp c,sr_runtime_mid
 
+; End a scheduled impedance measurement four
+; seconds after its initiation.
+
+	ld A,(rt_1)
+	sub A,(z_duration)
+	jp nz,sr_runtime_done
+	ld A,(z_state)
+	sub A,(2)
+	jp nz,sr_runtime_done
+	ld (z_state),A
+	call impedance_off
+	jp sr_runtime_done
+
+; Every 64 seconds, increment the upper byte of
+; the volatile counter.
+
+sr_runtime_mid:
+	ld A,(rt_2)
+	add A,(1)
+	ld (rt_2),A
+	sub A,(8)
+	jp z,sr_runtime_save
+
+; Perform the initial impedance measurement
+; approximately 64 seconds after boot.
+
+	ld A,(z_state)
+	sub A,(1)
+	jp nz,sr_runtime_done
+	jp sr_zon
+
+; Every 512 seconds, increment and save the
+; non-volatile run-time counter and announce it.
+
+sr_runtime_save:
+	ld (rt_2),A
 	ld A,(rt_l)
 	add A,(1)
 	ld (rt_l),A
@@ -1896,6 +1947,23 @@ sr_runtime:
 
 	call runtime_save
 	call runtime_announce
+
+; Check if a periodic impedance measurement is due.
+
+	ld A,(rt_l)
+	and A,(z_mask)
+	jp nz,sr_runtime_done
+
+; Initiate a scheduled impedance measurement
+; unless scheduled measurements are disabled.
+
+sr_zon:
+	ld A,(z_mask)
+	sub A,(z_disable)
+	jp z,sr_runtime_done
+	ld A,(2)
+	ld (z_state),A
+	call impedance_on
 
 sr_runtime_done:
 
