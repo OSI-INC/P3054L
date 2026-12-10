@@ -54,57 +54,57 @@ const mmu_i2cZ1  0x0285
 
 ; Working Registers
 
-const reg_B      0x0300 
-const reg_B_ptr    0x00
-const reg_C      0x0301
-const reg_D      0x0302
-const reg_E      0x0303
-const reg_H      0x0304
-const reg_L      0x0305
+const reg_B      0x0340 
+const reg_B_ptr    0x40
+const reg_C      0x0341
+const reg_D      0x0342
+const reg_E      0x0343
+const reg_H      0x0344
+const reg_L      0x0345
 
 ; Scratch Variables
 
-const scr_0      0x0306
-const scr_0_ptr    0x06
-const scr_1      0x0307
-const scr_1_ptr    0x07
+const scr_0      0x0346
+const scr_0_ptr    0x46
+const scr_1      0x0347
+const scr_1_ptr    0x47
 
 ; Command Interpreter
 
 const cmd_max_len    64
 const cmd_chsm_len    2
-const cmd_cnt    0x0308
-const cmd_end    0x0309
-const cmd_opcode 0x030A
+const cmd_cnt    0x0348
+const cmd_end    0x0349
+const cmd_opcode 0x034A
 const cmd_buff   0x0370
 const cmd_buff_ptr 0x70
 
 ; Impedance Measurement
 
-const sx3x4_copy 0x030C ; Shadow of SX3X4 Control Register
+const sx3x4_copy 0x034C ; Shadow of SX3X4 Control Register
 const msr_clr      0x7F ; Clear Impedance Measurement Bit
 
 ; Run-Time Counter
 
-const rt_0       0x030D ; Volatile counter, LO
-const rt_1       0x030E ; Volatile counter, MID
-const rt_2       0x030F ; Volatile counter, HI
-const rt_ptr       0x10 ; Run-Time Record Pointer
-const rt_l       0x0310 ; Non-volatile counter, LO
-const rt_h       0x0311 ; Non-volatile counter, HI
-const rt_nl      0x0312 ; Complement of LO
-const rt_nh      0x0313 ; Complement of HI
+const rt_0       0x034D ; Volatile counter, LO
+const rt_1       0x034E ; Volatile counter, MID
+const rt_2       0x034F ; Volatile counter, HI
+const rt_ptr       0x50 ; Run-Time Record Pointer
+const rt_l       0x0350 ; Non-volatile counter, LO
+const rt_h       0x0351 ; Non-volatile counter, HI
+const rt_nl      0x0352 ; Complement of LO
+const rt_nh      0x0353 ; Complement of HI
 const rt_page_a    0x10 ; Even counter values
 const rt_page_b    0x20 ; Odd counter values
-const rt_rd_ptr    0x20
-const rt_rd_l    0x0320
-const rt_rd_h    0x0321
-const rt_rd_nl   0x0322
-const rt_rd_nh   0x0323
+const rt_rd_ptr    0x60
+const rt_rd_l    0x0360
+const rt_rd_h    0x0361
+const rt_rd_nl   0x0362
+const rt_rd_nh   0x0363
 
 ; Random Number Generator
 
-const rand_state 0x030B
+const rand_state 0x034B
 
 ; -----------------------------------------------
 ; Calibration Block
