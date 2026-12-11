@@ -119,6 +119,7 @@ const rt_rd_h    0x03BB ; Counter from NVM, HI
 const rt_rd_nl   0x03BC ; Negated counter from NVM, HI
 const rt_rd_nh   0x03BD ; Negated counter from NVM, LO
 const rt_record_len   4 ; Counter and complement, two bytes each
+const rt_2_max        8 ; Non-volatile save period, units of 64 s
 
 ; -----------------------------------------------
 ; Calibration Block
@@ -1948,15 +1949,16 @@ sr_runtime:
 	jp sr_runtime_done
 
 ; Every 64 seconds, increment the upper byte of
-; the volatile counter.
+; the volatile counter. When it reaches rt_2_max,
+; increment and save the non-volatile counter.
 
 sr_runtime_mid:
 	ld A,(rt_2)
 	add A,(1)
 	ld (rt_2),A
-	sub A,(8)
+	sub A,(rt_2_max)
 	jp z,sr_runtime_save
-
+	
 ; Perform the initial impedance measurement
 ; approximately 64 seconds after boot.
 

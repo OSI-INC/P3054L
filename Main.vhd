@@ -133,6 +133,9 @@
 -- sixteen bytes. Working, current consumption table tests
 -- completed. 
 
+-- V2.17 [11-DEC-26] Now announce both bytes of the run-time
+-- counter so we can get 512 s resolution with 388 day max.
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
