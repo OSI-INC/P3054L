@@ -1,0 +1,12 @@
+P3054L_tcr.dir/
+impl1/
+.recovery/
+Untitled.*
+.*
+!.gitignore
+_*
+*.log
+*.html
+*.edn
+*.srp
+*.xml
