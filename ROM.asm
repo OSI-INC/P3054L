@@ -1905,23 +1905,31 @@ sr_acc_next:
 
 sr_acc_done:
 
-; Increment the run-time counter. Every 250 ms,
-; check for completion of a scheduled impedance
-; measurement.
+; Increment the volatile nineteem-bit run-time 
+; counter. If we are at a 256 / 1025 Hz = 250 ms 
+; boundary, we will do some maintenance, otherwise 
+; we are done.
 
 sr_runtime:
 	ld A,(rt_0)
 	add A,(1)
 	ld (rt_0),A
 	jp nc,sr_runtime_done
+	
+; If we are at a 64-s boundary, we have one set of
+; things do, otherwise a different set of things to
+; do. The mid-byte of the nineteen-bit volatile 
+; counter increments every 64 s.
 
 	ld A,(rt_1)
-	add A,(1)
+	adc A,(0)
 	ld (rt_1),A
 	jp c,sr_runtime_mid
-
-; End a scheduled impedance measurement four
-; seconds after its initiation.
+	
+; We are at a 250-ms boundary, but not a 64-s boundary.
+; End a scheduled impedance measurement four seconds 
+; after its initiation. If there is no such measurement
+; taking place, we are done.
 
 	ld A,(rt_1)
 	sub A,(z_duration)
