@@ -460,6 +460,7 @@ const adc_disable    0x07 ; Shift value for disable
 const adc_shift_mask 0x07 ; Extract left shift quantity
 const off_16bs       0x80 ; Convert to offset binary
 const flash_ms         20 ; Lamp flash in milliseconds
+const align12_shifts    4 ; Left shifts to align 12-bit sample in 16-bit word
 
 ; -----------------------------------------------
 ; Boot and Interrupt Vectors.
@@ -681,7 +682,7 @@ nvm_wr16_done:
 ; 6 bits of the Sample Register to zero.
 
 sample_load12:
-    ld A,(num_adcs)
+    ld A,(align12_shifts)
     ld (reg_E),A
 sample_align12:
     clrf
