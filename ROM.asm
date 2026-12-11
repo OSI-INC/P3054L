@@ -313,11 +313,12 @@ const nvm_xal    0x03F4 ; Transmit Address, LO
 ; -----------------------------------------------
 
 const at_id           1 ; Identification
-const at_ack          2 ; Acknowledgements
-const at_batt         3 ; Battery Measurement
-const at_conf         4 ; Confirmation
-const at_ver          5 ; Version
-const at_runtime      6 ; Accumulated Operating Time
+const at_ack          2 ; Acknowledgement
+const at_batt         3 ; Battery Level
+const at_conf         4 ; Confirmation with Identity
+const at_ver          5 ; Version Number
+const at_runtime_h    6 ; Accumulated Run Time, HI
+const at_runtime_l    7 ; Accumulated Run Time, LO
 
 ; -----------------------------------------------
 ; Telemetry Command Operation Codes
@@ -859,17 +860,22 @@ bma_wr:
 ; sixteen-bit counter we increment every 512 s, and
 ; we store it every time we increment it.
 
-; Announce the LO byte of the non-volatile run-time
-; counter, which increments every four seconds during
-; accelerated testing. In production, we transmit the
-; HI byte in units of 131072 seconds (1.517 days).
+; Announce both bytes of the sixteen-bit non-volatile
+; run-time counter. The HI byte increments every
+; 131072 s and the LO byte increments every 512 s.
+; We announce the HI byte first, then the LO byte,
+; using a tail call for the second announcement.
 
 runtime_announce:
+	ld A,(rt_h)
+	ld (reg_C),A
+	ld A,(at_runtime_h)
+	call annc_transmit
 	ld A,(rt_l)
 	ld (reg_C),A
-	ld A,(at_runtime)
+	ld A,(at_runtime_l)
 	jp annc_transmit
-	
+		
 ; Calculate the complements of the two run-time
 ; counter bytes. Write the sixteen-byte record to
 ; one of two alternating NVM pages, according to
