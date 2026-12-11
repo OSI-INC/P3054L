@@ -118,6 +118,7 @@ const rt_rd_l    0x03BA ; Counter from NVM, LO
 const rt_rd_h    0x03BB ; Counter from NVM, HI
 const rt_rd_nl   0x03BC ; Negated counter from NVM, HI
 const rt_rd_nh   0x03BD ; Negated counter from NVM, LO
+const rt_record_len   4 ; Counter and complement, two bytes each
 
 ; -----------------------------------------------
 ; Calibration Block
@@ -672,7 +673,7 @@ nvm_wr16_done:
 ; -----------------------------------------------
 
 ; The five routines below are one routine with five
-; entry points. Assume that they modify A, F, reg_B,
+; entry points. The routines modify A, F, reg_B,
 ; reg_C, and reg_E. The routines assume that the
 ; sample memory address has been assigned correctly.
 
@@ -716,7 +717,9 @@ sample_load16_raw:
 	ld (mmu_srlb),A    
     
 ; Replace the selected Sample Memory location with
-; the contents of the Sample Register.
+; the contents of the Sample Register. First clear
+; the memory location, then fall through into the
+; sample accumulation routine.
 
 sample_store:
     ld A,(sdrstacc_mask)
@@ -760,7 +763,9 @@ tmp_read:
     ret
     
 ; Configure the TMP117 for one-shot measurement. After one 
-; conversion, the sensor enters shutdown.
+; conversion, the sensor enters shutdown. We call the 
+; i2c_wr at the end of this routine, but we do so with 
+; a tail call, which is just a jump to the new routine.
 
 tmp_measure:
 	ld A,(tmp_addr)
@@ -785,7 +790,6 @@ tmp_measure:
 ; Configure the BMA400 accelerometer using the
 ; values in the configuration block. Perform a
 ; soft reset before applying the configuration.
-;
 ; Modifies A, F, B, C, H, L, IX, and scr_0.
 
 bma_config:
@@ -844,6 +848,17 @@ bma_wr:
 ; Run-Time Counter Routines
 ; -----------------------------------------------
 
+; The run-time counter increments in RAM but is 
+; saved in NVM. Upon boot, we read the counter from
+; NVM. During operation, we save it to RAM regularly.
+; We use ping-pong buffering to protect the NVM copy
+; of the counter from being corrupted by a power 
+; failure during a write to NVM. When reading the
+; counter, we always have two values to choose from
+; and one of them is guaranteed to be valid. The
+; sixteen-bit counter we increment every 512 s, and
+; we store it every time we increment it.
+
 ; Announce the LO byte of the non-volatile run-time
 ; counter, which increments every four seconds during
 ; accelerated testing. In production, we transmit the
@@ -879,14 +894,15 @@ rt_save_page:
 	ld A,(0)
 	ld (reg_H),A
 	
-; Write one sixteen-byte page from Process RAM.
+; Write one sixteen-byte page from Process RAM. We
+; use a tail call to go to the write routine.
 
 	ld A,(rt_ptr)
 	push A
 	pop IX
 	ld A,(1)
 	jp nvm_wr16
-	
+
 ; Initialize the run-time counter to zero. Read
 ; both NVM records, retaining the larger valid
 ; counter. We do not accommodate rollover of the
@@ -901,14 +917,17 @@ runtime_read:
 	call runtime_read_page
 	ld A,(rt_page_b)
 
-; Read and validate one run-time record. Receive
-; the NVM page address in A.
+; Fall through into runtime_read_page for the second
+; read. Its return takes us directly back to the
+; caller of runtime_read. The page read routine reads
+; and validates one run-time record. It receives the
+; NVM page address in A.
 
 runtime_read_page:
 	ld (reg_L),A
 	ld A,(nvm_addr)
 	ld (reg_H),A
-	ld A,(4)
+	ld A,(rt_record_len)
 	ld (reg_C),A
 	ld A,(rt_rd_ptr)
 	push A
