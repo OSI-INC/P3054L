@@ -139,6 +139,7 @@
 
 -- V2.17 [11-DEC-26] Now announce both bytes of the run-time
 -- counter so we can get 512 s resolution with 388 day max.
+-- Reduce ring gates to 20. Size 621 LUTs.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -175,7 +176,6 @@ entity main is
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
 	constant default_fck_mask : fck_mask_type := x"10";
 	constant fck_num_gates : natural := 20;
-	constant fck_num_gates : natural := 26;
 end;
 
 architecture behavior of main is
