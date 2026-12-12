@@ -170,7 +170,7 @@ entity main is
 	constant default_rf_calib : natural := 5;
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
 	constant default_fck_mask : fck_mask_type := x"10";
-	constant fck_num_gates : natural := 26;
+	constant fck_num_gates : natural := 20;
 end;
 
 architecture behavior of main is
