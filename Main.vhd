@@ -20,7 +20,8 @@
 -- into 640 LUTs with 2 EBR, as in the LXMCO2-640ZE. Increase length of
 -- ring oscillator. Flash LED during power-up sequence.
 
--- V2.3 [23-NOV-26] Add command receiver from P3054P. Expand Command -- Processor to read and execute op-codes. Add temporary instruction 
+-- V2.3 [23-NOV-26] Add command receiver from P3054P. Expand Command 
+-- Processor to read and execute op-codes. Add temporary instruction 
 -- to set fck_mask. Work on routing priorities and no-merge directives.
 -- Hard-code individual transmit periods and shifts. Update comments.
 
@@ -77,7 +78,8 @@
 -- Move process RAM up to 0x300 so we can work with the new
 -- RMC5 index pointer implementation. Use ICK to clock the 
 -- instruction memory with a rising edge 50 ns after the rising
--- edge of PCK. This allows more time for decoding instructions,-- which in turn allows us to boost PCK from 2.5 MHz to 5.0 MHz.
+-- edge of PCK. This allows more time for decoding instructions,
+-- which in turn allows us to boost PCK from 2.5 MHz to 5.0 MHz.
 -- Re-work I2C routines to run at higher speed, which includes
 -- figuring out how to deal with the 600-ns rise time of SDA.
 
@@ -85,7 +87,8 @@
 -- RCM5 interrupt service routine to read and store bytes and
 -- to check for overflow. Combine instruction and process memory
 -- of RCM5 into one 1024-location 15-bit wide dual-port RAM
--- constructed out of two EBRs. We dedicate first 896 locations-- to instructions and the top 128 locations to process RAM.
+-- constructed out of two EBRs. We dedicate first 896 locations
+-- to instructions and the top 128 locations to process RAM.
 -- Command reception, interpretation, and overflow handling 
 -- all working. Telemetry transmission and ADC reading working. 
 -- Configuration of TMP117 working. Have not tested I2C reads 
@@ -114,7 +117,8 @@
 -- V2.14 [09-DEC-26] Expand Command Interpreter, add 
 -- announcements with built-in warm-up. Add RCK tick delay
 -- and pseudo-random number generator. Add accelerometer
--- readout and transmission. Add run-time counter. Move-- RAM up 32 locations to make space for 16 more instructions.
+-- readout and transmission. Add run-time counter. Move
+-- RAM up 32 locations to make space for 16 more instructions.
 -- Size 627 LUTs, 902 instructions and 180 bytes. The run-time
 -- counter is accelerated for testing: reporting every 4 
 -- seconds. All planned functions in place except for 
@@ -171,6 +175,7 @@ entity main is
 	subtype fck_mask_type is std_logic_vector(7 downto 0);
 	constant default_fck_mask : fck_mask_type := x"10";
 	constant fck_num_gates : natural := 20;
+	constant fck_num_gates : natural := 26;
 end;
 
 architecture behavior of main is
@@ -270,13 +275,15 @@ architecture behavior of main is
 -- Our assignment of addresses to control registers is designed
 -- to simplify the selection of registers by the Memory Management
 -- Unit (MMU). We have 256 control space locations and fewer than
--- 32 control registers. Read-only registers should never overlap,-- but they can each appear in multiple locations within the
+-- 32 control registers. Read-only registers should never overlap,
+-- but they can each appear in multiple locations within the
 -- control space. Write-only registers can overlap, but there must
 -- be at least one location in the control space that selects only 
 -- that particular write-only register. A read-only register can
 -- overlap with multiple write-only registers because the Write
 -- Data Strobe (WDS) signal provided by the microcontroller will 
--- prevent write-only registers from being written on read cycles,-- and we do not allow read-only registers to act like strobes for
+-- prevent write-only registers from being written on read cycles,
+-- and we do not allow read-only registers to act like strobes for
 -- peripheral logic. That is: reading from a control register must
 -- not generate a handshake, counter increment, or register shift. 
 -- If we want to have read registers act as strobes for peripheral
@@ -495,7 +502,8 @@ begin
 		end if;
 	end process;
 
--- The Telemetry Scheduler cycles through thirty-two states. It runs-- off the rising edge of RCK, and so completes its cycles at 
+-- The Telemetry Scheduler cycles through thirty-two states. It runs
+-- off the rising edge of RCK, and so completes its cycles at 
 -- 1024 Hz. In states zero and one, it does nothing, so as to make 
 -- sure that the dispatch processes initiated in the previous cycle 
 -- have completed their work. In states two to five, it calls 
@@ -522,7 +530,8 @@ begin
 -- Reader in the Software Dispatcher using SRRQ. The Sensor Reader
 -- toggles SRACK when it is done, which stops FCK. The Software
 -- Dispatcher runs off PCK, which is derived from FCK, so when FCK
--- stops, so does the Sensor Reader.--
+-- stops, so does the Sensor Reader.
+--
 -- In state sixteen to thirty-one, the Telemetry Scheduler uses the 
 -- four transmit_shift bits to pick one of these sixteen states to start 
 -- the Telemetry Dispatcher in the larger Software Dispatcher process.
@@ -532,7 +541,8 @@ begin
 -- used by the Sensor Reader.
 --
 -- The scheduler provides the Millisecond Clock (MCK), which runs at 
--- 1024 Hz and is used by the Command Processor and the Software-- Dispatcher for pulse length measurement and delay timing.
+-- 1024 Hz and is used by the Command Processor and the Software
+-- Dispatcher for pulse length measurement and delay timing.
 	Telemetry_Scheduler : process (all) is
 		constant cycle_len : positive := 32;
 		constant first_tx : natural := 16;
@@ -782,7 +792,8 @@ begin
 
 -- The Software Memory is a dual-port RAM that combines both
 -- instruction and process memory into one for the use of 
--- the RMC5 microcontroller that provides the functions of-- our Software Dispatcher. The memory is arranged as 
+-- the RMC5 microcontroller that provides the functions of
+-- our Software Dispatcher. The memory is arranged as 
 -- sixteen-bit words for instructions and eight-bit words 
 -- for process. We dedicate the top 128 locations of
 -- instruction memory, which are the top 256 locations of
@@ -916,8 +927,8 @@ begin
 		
 		-- The process RAM space is the top 256 bytes at the top of the
 		-- process address space, where we can use the RMC5 index pointer.
-		-- On write cycles we perform a synchronous write on the rising 
-		-- edge of PCK with Write Data Strobe (WDS).
+		-- On write cycles we perform a synchronous write on the falling
+		-- edge of ICK with Write Data Strobe (WDS).
 		when mmu_ram_bot to mmu_ram_top =>
 			mcu_data_in <= ram_data;
 			RAMWR <= to_std_logic(WDS);
