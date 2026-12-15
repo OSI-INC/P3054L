@@ -137,7 +137,7 @@
 -- sixteen bytes. Working, current consumption table tests
 -- completed. 
 
--- V2.17 [11-DEC-26] Now announce both bytes of the run-time
+-- V2.17 [14-DEC-26] Now announce both bytes of the run-time
 -- counter so we can get 512 s resolution with 388 day max.
 -- Reduce ring gates to 20. Size 621 LUTs.
 
