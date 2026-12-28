@@ -11,61 +11,47 @@
 ; and IX will cycle through the entire RMC5 RAM space at 
 ; least once.
 
+; Shared delays, including CALL (1 CK) and RET (3 CK).
+; Preserve A and carry, but may change the zero flag.
+i2c_delay6:
+and A,(0xFF)
+i2c_delay5:
+and A,(0xFF)
+i2c_delay4:
+ret
+
 ; START or repeated START.
 i2c_start:
 ld (mmu_i2cZ1),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
+call i2c_delay4
 ld (mmu_i2c01),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
+call i2c_delay4
 ld (mmu_i2c00),A
 ret
 
 ; STOP. Enter with SCL low.
 i2c_stop:
 ld (mmu_i2c00),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
+call i2c_delay6
 ld (mmu_i2c01),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
+call i2c_delay4
 ld (mmu_i2cZ1),A
 ret
+
+; Master ACK. The jump provides one CK of SCL high time.
+i2c_ack:
+ld (mmu_i2c00),A
+call i2c_delay6
+ld (mmu_i2c01),A
+jp i2c_ack_end
 
 ; Slave ACK or master NACK. We do not check ACK.
 i2c_nack:
 ld (mmu_i2cZ0),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
+call i2c_delay6
 ld (mmu_i2cZ1),A
 and A,(0xFF)
-and A,(0xFF)
-ld (mmu_i2cZ0),A
-ret
-
-; Master ACK.
-i2c_ack:
-ld (mmu_i2c00),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-ld (mmu_i2c01),A
-and A,(0xFF)
+i2c_ack_end:
 and A,(0xFF)
 ld (mmu_i2cZ0),A
 ret
@@ -122,11 +108,7 @@ i2c_rx_byte:
 ld A,(8)
 i2c_rx_bit:
 ld (mmu_i2cZ0),A
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
-and A,(0xFF)
+call i2c_delay5
 ld (mmu_i2cZ1),A
 and A,(0xFF)
 and A,(0xFF)
