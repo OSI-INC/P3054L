@@ -1834,7 +1834,7 @@ sr_temp:
     sub A,(3)
     jp nz,sr_temp_done
 	ld A,(temp_mtl)
-	add A,(1)
+	add A,(4)
 	ld (temp_mtl),A
 	ld A,(temp_mth)
 	adc A,(0)
