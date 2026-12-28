@@ -166,7 +166,7 @@ const key_confl    0x65
 
 ; Signal quantifiers.
 
-const num_signals     9
+const num_signals     8
 const num_adc         4
 
 ; The key locations and block pointer. 
