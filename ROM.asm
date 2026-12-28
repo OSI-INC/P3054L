@@ -161,8 +161,13 @@ const calib_rf   0x03B5
 ; The block length and keys.
 
 const conf_len       64
-const key_confh    0x56
-const key_confl    0x78 
+const key_confh    0x87
+const key_confl    0x65
+
+; Signal quantifiers.
+
+const num_signals     9
+const num_adc         4
 
 ; The key locations and block pointer. 
 
@@ -171,7 +176,8 @@ const conf_keyh  0x03C0 ; Configuration Key, HI byte
 const conf_keyl  0x03C1 ; Configuration Key, LO byte
 
 ; We have reserved bytes here for version and date codes
-; to be implemented later.
+; to be implemented later. Until used, these should be
+; set to zero by the configuration block generator.
 
 const conf_r02   0x03C2
 const conf_r03   0x03C3
@@ -179,27 +185,47 @@ const conf_r04   0x03C4
 const conf_r05   0x03C5 
 const conf_r06   0x03C6 
 const conf_r07   0x03C7 
-const conf_r08   0x03C8
 
-; The Telemetry Dispatch Period is the number of times
-; the Telemetry Scheduler starts the dispatcher for
-; each time the dispatcher actually does anything. The
-; scheduler starts the dispatcher 1024 times a second,
-; so the dispatch period is in units of 1/1024 s. We
-; set the dispatch period equal to the period of the 
-; fastest telemetry channel. If the highest sample rate is, 
-; for example, 256 SPS, the telemetry dispatch period should 
-; be 4, so that the dispatcher will check all signals for
-; possible transmission 4 /1024 s = 1/256 s. 
+; For each sensor signal, we have a telemetry channel
+; number, a period in units of MCK periods = 1/1024 s, 
+; and a sampling index. The index will be counted down to 
+; zero and then reset to the period. By assigning different 
+; values to the index during boot, the configuration generator 
+; can control the distribution of sampling and transmission
+; across multiple MCK periods. We place all three-byte 
+; records for all the signals together because this 
+; simplifies our Sensor Readout and Telemetry Dispatch 
+; routines.
 
-const td_idx     0x03C9 ; Telemetry Dispatch Index
-const td_pd      0x03CA ; Telemetry Dispatch Period
-
-; Bit zero of the DC input value chooses AC or DC
-; coupling for X1-X3. If cleared, we have AC coupling.
-; If set, we have DC coupling.
-
-const dc_in      0x03CB ; X1-X3 DC-Coupled
+const x1_xch     0x03C8 ; X1 Transmit Channel Number
+const x1_xch_ptr   0xC8 ; X1 Transmit Channel Pointer
+const x1_xpd     0x03C9 ; X1 Transmit Period
+const x1_idx     0x03CA ; X1 Transmit Index
+const x2_xch     0x03CB ; X2 Transmit Channel Number
+const x2_xpd     0x03CC ; X2 Transmit Period
+const x2_idx     0x03CD ; X2 Transmit Index
+const x3_xch     0x03CE ; X3 Transmit Channel Number
+const x3_xpd     0x03CF ; X3 Transmit Period
+const x3_idx     0x03D0 ; X3 Transmit Index
+const x4_xch     0x03D1 ; X4 Transmit Channel Number
+const x4_xpd     0x03D2 ; X4 Transmit Period
+const x4_idx     0x03D3 ; X4 Transmit Index
+const xacc_xch   0x03D4 ; X Acc Channel
+const xacc_xch_ptr 0xD4 ; X Acc Channel Pointer
+const xacc_xpd   0x03D5 ; X Acc Transmit Period
+const xacc_idx   0x03D6 ; X Acc Transmit Index
+const yacc_xch   0x03D7 ; Y Acc Channel
+const yacc_xpd   0x03D8 ; Y Acc Transmit Period
+const yacc_idx   0x03D9 ; Y Acc Transmit Index
+const zacc_xch   0x03DA ; Z Acc Channel
+const zacc_xpd   0x03DB ; Z Acc Transmit Period
+const zacc_idx   0x03DC ; Z Acc Transmit Index
+const temp_xch   0x03DD ; Temperature Transmit Channel 
+const temp_xpd   0x03DE ; Temperature Transmit Period
+const temp_idx   0x03DF ; Temperature Transmit Index
+const p_xch      0x03E0 ; Pressure Transmit Channel 
+const p_xpd      0x03E1 ; Pressure Transmit Period
+const p_idx      0x03E2 ; Pressure Transmit Index
 
 ; Configuration of X1-X4 input sampling. Each input has
 ; a sample configuration byte. We use bits 0-2 to
@@ -207,107 +233,48 @@ const dc_in      0x03CB ; X1-X3 DC-Coupled
 ; shifted left before being added into the accumulator.
 ; A shift value of seven disables acquisition. We write
 ; these configuration values to firmware registers
-; during boot.
+; during boot. Bit zero of the dc_in value selects AC
+; or DC coupling. If set, we have DC coupling.
 
-const x1_scfg    0x03CC ; X1 Sample Configuration
-const x1_scfg_ptr  0xCC ; X1 Sample Configuration Pointer
-const x2_scfg    0x03CD ; X2 Sample Configuration
-const x3_scfg    0x03CE ; X3 Sample Configuration
-const x4_scfg    0x03CF ; X4 Sample Configuration
-
-; Configuration of X1-X4 transmission. For each input we
-; have a transmit channel, period, and index. The channel
-; number is the telemetry channel this input uses for its
-; transmit samples. The transmit period is the number of
-; telemetry dispatch periods between transmit samples.
-; For at least one telemetry channel, this value will be
-; one: the telemetry channel with the fastest transmit
-; rate. But this channel may not be one of X1-X4. We disable
-; transmission of any of X1-X4 by setting its transmit
-; period to zero. We disable acquisition separately by
-; setting its shift value to seven. The transmit index is
-; the counter that keeps track of when to transmit. The
-; ordering of the transmit channel, period, and index
-; matches the order in which we use them in the Telemetry
-; Dispatcher.
-
-const x1_xch     0x03D0 ; X1 Transmit Channel Number
-const x1_xch_ptr   0xD0 ; X1 Transmit Channel Pointer
-const x1_xpd     0x03D1 ; X1 Transmit Period
-const x1_xpd_ptr   0xD1 ; X1 Transmit Period Pointer
-const x1_idx     0x03D2 ; X1 Transmit Index
-const x2_xch     0x03D3 ; X2 Transmit Channel Number
-const x2_xpd     0x03D4 ; X2 Transmit Period
-const x2_idx     0x03D5 ; X2 Transmit Index
-const x3_xch     0x03D6 ; X3 Transmit Channel Number
-const x3_xpd     0x03D7 ; X3 Transmit Period
-const x3_idx     0x03D8 ; X3 Transmit Index
-const x4_xch     0x03D9 ; X4 Transmit Channel Number
-const x4_xpd     0x03DA ; X4 Transmit Period
-const x4_idx     0x03DB ; X4 Transmit Index
+const dc_in      0x03E3 ; X1-X3 DC-Coupled
+const x1_scfg    0x03E4 ; X1 Sample Configuration
+const x1_scfg_ptr  0xE4 ; X1 Sample Configuration Pointer
+const x2_scfg    0x03E5 ; X2 Sample Configuration
+const x3_scfg    0x03E6 ; X3 Sample Configuration
+const x4_scfg    0x03E7 ; X4 Sample Configuration
 
 ; Scheduled Impedance Measurement
 
-const z_mask     0x03DC ; Scheduled Measurement Period Mask
+const z_mask     0x03E8 ; Scheduled Measurement Period Mask
 const z_disable    0x80 ; Disable Scheduled Measurement
-const z_state    0x03DD ; Scheduled Measurement State
+const z_state    0x03E9 ; Scheduled Measurement State
 const z_duration     16 ; Measurement Duration, x250 ms
-
-; Some reserved bytes.
-
-const conf_r1E   0x03DE
-const conf_r1F   0x03DF
 
 ; Configuration of the Temperature Sensor. The measurement
 ; period is in multiples of 250 ms. We have a two-byte timer
 ; that is incremented by the Sensor Reader, nominally 1024
 ; times per second. When its HI byte equals the measurement
 ; period, we clear the timer, read the sensor, and initiate
-; another conversion. A transmit period of zero disables
-; periodic measurement and transmission.
+; another conversion.
 
-const temp_txch   0x03E0 ; Transmit Channel 
-const temp_txpd  0x03E1 ; Transmit Period
-const temp_idx   0x03E2 ; Transmit Index
-const temp_mpd   0x03E3 ; Measurement Period, x250 ms
-const temp_mth   0x03E4 ; Measurement Timer, HI
-const temp_mtl   0x03E5 ; Measurement Timer, LO
+const temp_mpd   0x03EA ; Measurement Period, x250 ms
+const temp_mth   0x03EB ; Measurement Timer, HI
+const temp_mtl   0x03EC ; Measurement Timer, LO
 
-; More reserved bytes.
+; Configuration of the Accelerometer. The three coordinates
+; have independent transmit channels, periods, and indices
+; in the telemetry signal table. We configure the BMA400
+; sensor with three bytes specifying its power mode,
+; dynamic range, oversampling, and output data filter.
 
-const conf_r26   0x03E6 
-const conf_r27   0x03E7
-
-; Configuration of the Accelerometer. We have channels
-; for X, Y, and Z directions. A zero channel number disables
-; transmission of that coordinate. All three coordinates
-; share a transmit period and index. The transmit period is
-; a multiple of the telemetry dispatch period. We configure
-; the BMA400 sensor with three bytes specifying its power
-; mode, dynamic range, oversampling, and output data filter.
-
-const acc_xch_ptr  0xE8 ; Pointer to X Transmit Channel
-const acc_xch    0x03E8 ; Transmit Channel for X
-const acc_ych    0x03E9 ; Transmit Channel for Y
-const acc_zch    0x03EA ; Transmit Channel for Z
-const acc_txpd   0x03EB ; Transmit Period
-const acc_idx    0x03EC ; Transmit Index
 const acc_state  0x03ED ; CONFIG0, Power Mode.
 const acc_range  0x03EE ; CONFIG1, Dynamic Range.
 const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 
-; Configuration of NVM telemetry, which is not supported
-; by P3054L. We reserve these locations for compatibility
-; with the programmable transmitter firmware. Each NVM
-; transmit sample will contain the byte read in its HI
-; byte and the bottom eight bits of the NVM address in
-; its LO byte.
+; Configuration of the Pressure Sensor.
 
-const nvm_txch   0x03F0 ; Transmit Channel
-const nvm_txpd   0x03F1 ; Transmit Period
-const nvm_idx    0x03F2 ; Index
-const nvm_xah    0x03F3 ; Transmit Address, HI
-const nvm_xal    0x03F4 ; Transmit Address, LO
+const p_ctrl1    0x03F0 ; CTRL_REG1
+const p_ctrl2    0x03F1 ; CTRL_REG2
 
 ; -----------------------------------------------
 ; Auxiliary Message Types
@@ -426,6 +393,7 @@ const sm_accx      0x04 ; Accelerometer X-Coordinate
 const sm_accy      0x05 ; Accelerometer Y-Coordinate
 const sm_accz      0x06 ; Accelerometer Z-Coordinate
 const sm_temp      0x07 ; Temperature
+const sm_p         0x08 ; Pressure
 const sm_payload   0x0E ; Announcement Payload Message
 const sm_identity  0x0F ; Announcement Identity Message
 
@@ -2017,21 +1985,21 @@ sr_runtime_done:
 
 main:
 
-; Check for a telemetry dispatch request.
-
-check_dispatch:
-	ld A,(mmu_drq)
-	and A,(td_mask)
-	jp z,check_srd
-	call telemetry_dispatcher
-
 ; Check for a sensor read request.
 
 check_srd:
 	ld A,(mmu_drq)
 	and A,(sr_mask)
-	jp z,check_cmd
+	jp z,check_dispatch
 	call sensor_reader
+
+; Check for a telemetry dispatch request.
+
+check_dispatch:
+	ld A,(mmu_drq)
+	and A,(td_mask)
+	jp z,check_cmd
+	call telemetry_dispatcher
 
 ; Check for a command interpreter request.
 
@@ -2043,5 +2011,4 @@ check_cmd:
 
 main_done:
 	jp main
-
 
