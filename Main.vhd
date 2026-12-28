@@ -3,7 +3,7 @@
 -- V2.0 [18-NOV-26] Based upon P3054 V1.9. Creating long-life version. 
 
 -- V2.1 [18-NOV-26] Remove all EBR use, remove OSR8, interrupt timer, 
--- memory management unit. Create Telemetry dispatcher to pass sample f
+-- memory management unit. Create Telemetry dispatcher to pass samEple f
 -- memory values to the Message Transmitter and clear the sample memory 
 -- afterwards. With all four analog inputs being sampled, accumulated 
 -- four times, and transmitted at 256 SPS, logic consumes 232 LUTs. No 
@@ -243,6 +243,7 @@ architecture behavior of main is
 		: boolean := false;
 	signal ADCWRSM, -- ADC Reader Write to Sample Memory
 		ADCBIT, -- ADC Bit for Sample Register
+		ADCRAND, -- ADC Reader Random Bit
 		ADCADD -- ADC Reader Accumulator Addition
 		: std_logic;
 	signal adc_shift, x1_shift, x2_shift, x3_shift, x4_shift :
@@ -364,6 +365,7 @@ architecture behavior of main is
 		: boolean := false;
 	signal SDWRSM, -- Software Dispatcher Write to Sample Memory
 		SDADD, -- Software Dispatcher Accumulator Addition
+		SDRAND, -- Software Dispatcher Random Bit
 		SDRSTACC -- Software Dispatcher Reset Accumulator
 		: std_logic;
 	signal sd_addr : smem_addr_type; -- Software Dispatcher Sample Select
@@ -556,10 +558,16 @@ begin
 			ADCCAL <= true;
 			adc_addr <= x1_addr;
 			state := 0;
+			transmit_shift <= (others => '1');
 		elsif rising_edge(RCK) then
 			next_state := (state + 1) mod cycle_len;
 
-			if (state >= 2) and (state <= 5) then
+			if (state = 0) then
+				transmit_shift(3) <= ADCRAND xor SDRAND xor transmit_shift(0);
+				transmit_shift(2) <= transmit_shift(3) xor transmit_shift(0);
+				transmit_shift(1) <= transmit_shift(2);
+				transmit_shift(0) <= transmit_shift(1);
+			elsif (state >= 2) and (state <= 5) then
 				adc_addr <= std_logic_vector(to_unsigned(state - 2, adc_addr_len));
 				ADCRQ <= not ADCRQ;
 			elsif (state = 6) then
@@ -613,10 +621,14 @@ begin
 -- in the case of exclusion by the Software Dispatcher.
 	Sample_Register : process (all) is
 	begin
-		if falling_edge(FCK) then
+		if RESET = '1' then
+			sample_data <= (others => '0');
+			SDRAND <= '0';
+		elsif falling_edge(FCK) then
 			if SDLDSR and (PCKS = '1') then
 				sample_data(17 downto 10) <= sample_data(9 downto 2);
 				sample_data(9 downto 2) <= srlb_byte;
+				SDRAND <= srlb_byte(0) xor srlb_byte(4);
 				sample_data(1 downto 0) <= "00";
 			elsif ADCSHSR then
 				sample_data(17 downto 1) <= sample_data(16 downto 0);
@@ -674,7 +686,7 @@ begin
 			ADCBIT <= '0';
 			ADCSHSR <= false;
 			ADCACK <= false;
-			transmit_shift <= (others => '1');
+			ADCRAND <= '0';
 
 		-- The reader loads four leading zeros into the sample data
 		-- register. It read one leading zero from the ADC. It reads
@@ -752,14 +764,9 @@ begin
 				)
 			);
 
-			-- Update the transmit-scatter shift register.
+			-- Update the entropy bit.
 			if (state = 31) then
-				transmit_shift(3) <=
-					ADCBIT xor transmit_shift(0);
-				transmit_shift(2) <=
-					transmit_shift(3) xor transmit_shift(0);
-				transmit_shift(1) <= transmit_shift(2);
-				transmit_shift(0) <= transmit_shift(1);
+				ADCRAND <= ADCBIT;
 			end if;
 
 			-- Accumulator and sample-memory control.
@@ -1610,7 +1617,7 @@ begin
 -- dedicated test point, TP.
 	Test_Points : process (all) is
 	begin
-		TP <= to_std_logic(FCKEN);
+		TP <= SDA;
 		LED <= MCULED;
 		MSR <= MCUMSR;
 		DC <= MCUDC;
