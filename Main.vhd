@@ -141,6 +141,12 @@
 -- counter so we can get 512 s resolution with 388 day max.
 -- Reduce ring gates to 20. Size 621 LUTs.
 
+-- V2.18 [28-DEC-26] Add ADCRAND and SRRAND to introduced
+-- entropy into the transmit shift register. Re-organise the
+-- configuration block and change the configuration key. All
+-- signals have their own sample rate. Transmission is 
+-- distributed. 
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
