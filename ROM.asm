@@ -1291,17 +1291,12 @@ boot:
 	ld (sx3x4_copy),A
 	ld (mmu_sx3x4),A
 		
-; Start the first conversion only when temperature
-; transmission is enabled. Leave the loaded timer and
-; all transmit indices at their configured phases.
+; Configure the TMP117 for one-shot operation even
+; when temperature transmission is disabled. After
+; the first conversion, the TMP117 enters shutdown.
 
-	ld A,(temp_xpd)
-	sub A,(0)
-	jp z,boot_bma_config
-	call tmp_measure
-
-boot_bma_config:
-	call bma_config
+    call tmp_measure
+    call bma_config
 
 ; Initialize the random number generator with the bottom
 ; byte of the sensor identifier.
@@ -1397,7 +1392,7 @@ td_next:
 	ld (reg_B),A
 	sub A,(num_signals)
 	jp nz,td_loop
-
+	
 	ld A,(td_mask)
 	ld (mmu_dack),A
 	ret
