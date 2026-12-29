@@ -168,6 +168,7 @@ const key_confl    0x65
 
 const num_signals     8
 const num_adc         4
+const num_acc         3
 
 ; The key locations and block pointer. 
 
@@ -1140,72 +1141,77 @@ configuration_reader:
 	jp nz,conf_default
 	ret
 
-; Invalid configuration key. Establish default
-; configuration in Process RAM. The following
-; assingments are compressed by re-using constants
-; in a way that obscures the intent. We have 
-; endeavored to clarify in our comments.
+; Invalid configuration key. Establish default values in
+; Process RAM. X1-X4 transmit at 256 SPS with successive
+; phases. The I2C sensor signals transmit at 32 SPS. Spread
+; their phases and align temperature transmission with its
+; first scheduled read at tick 2048.
 
 conf_default:
 	ld A,(0)
 	ld (temp_mth),A  ; zero measurement timer HI
 	ld (temp_mtl),A  ; zero measurement timer LO
 	ld (z_state),A   ; no startup impedance check
-	ld (acc_rate),A  ; acc use filter one
 
 	ld A,(1)
 	ld (x1_xch),A    ; X1 on channel 1
-	ld (x1_xpd),A    ; X1 period is dispatch period
-	ld (x1_idx),A    ; X1 index init to one
-	ld (x2_xpd),A    ; X2 period is dispatch period
-	ld (x2_idx),A    ; X2 index init to one
-	ld (x3_xpd),A    ; X3 period is dispatch period
-	ld (x3_idx),A    ; X3 index init to one
-	ld (x4_xpd),A    ; X4 period is dispatch period
-	ld (x4_idx),A    ; X4 index init to one
+	ld (x1_idx),A    ; transmit on first dispatch
 	ld (dc_in),A     ; DC coupling
-	ld (acc_idx),A   ; acc index init to one
 
 	ld A,(2)
-	ld (x1_scfg),A   ; two left shifts for X1 samples
-	ld (x2_scfg),A   ; two left shifts for X2 samples
-	ld (x3_scfg),A   ; two left shifts for X3 samples
-	ld (x4_scfg),A   ; two left shifts for X4 samples
 	ld (x2_xch),A    ; X2 on channel 2
+	ld (x2_idx),A    ; transmit on second dispatch
+	ld (x1_scfg),A   ; two left shifts for ADC samples
+	ld (x2_scfg),A   ; apply to x1-x4.
+	ld (x3_scfg),A
+	ld (x4_scfg),A
 
 	ld A,(3)
 	ld (x3_xch),A    ; X3 on channel 3
+	ld (x3_idx),A    ; transmit on third dispatch
 
 	ld A,(4)
-	ld (td_pd),A     ; dispatch period 4 / 1024 s
-	ld (td_idx),A    ; dispatch index init to period
 	ld (x4_xch),A    ; X4 on channel 4
+	ld (x4_idx),A    ; transmit on forth dispatch
+	ld (x1_xpd),A    ; ADC transmit periods in MCK cycles
+	ld (x2_xpd),A    ; apply to x1-x4
+	ld (x3_xpd),A
+	ld (x4_xpd),A
 
 	ld A,(5)
-	ld (acc_xch),A   ; x acc on channel 5
-
+	ld (xacc_xch),A  ; X acceleration on channel 5
+	ld (xacc_idx),A  ; transmit on fifth dispatch
 	ld A,(6)
-	ld (acc_ych),A   ; y acc on channel 6
-	ld (acc_range),A ; acc_range = bma_r2g
-
+	ld (yacc_xch),A  ; Y acceleration on channel 6
+	ld A,(14)
+	ld (yacc_idx),A  ; transmit on fourteenth dispatch
 	ld A,(7)
-	ld (acc_zch),A   ; z acc on channel 7
+	ld (zacc_xch),A  ; Z acceleration on channel 7
+	ld A,(23)
+	ld (zacc_idx),A  ; transmit on twenty-third dispatch
 
 	ld A,(8)
-	ld (temp_txpd),A ; temp period 8 * dispatch period
-	ld (temp_idx),A  ; init temp index to period
-	ld (temp_mpd),A  ; temp measurement period 8 * 250 ms
-	ld (acc_txpd),A  ; acc transmit 8 * dispatch
-	ld (temp_txch),A ; temperature channel 8
+	ld (temp_xch),A  ; temperature on channel 8
+	ld (temp_mpd),A  ; temperature measurement period 8 * 250 ms
 
+	ld A,(32)
+	ld (xacc_xpd),A  ; I2C sensor transmit periods in MCK cycles
+	ld (yacc_xpd),A 
+	ld (zacc_xpd),A
+	ld (temp_xpd),A
+	ld (temp_idx),A  ; transmit on thirty-second dispatch
+
+	ld A,(bma_f1)
+	ld (acc_rate),A  ; set fileter to filter one
+	ld A,(bma_r2g)
+	ld (acc_range),A ; set accelerometer range to +-2g
 	ld A,(bma_lpm3)
-	ld (acc_state),A ; Low-power mode, OSR 3, for CONFIG0
+	ld (acc_state),A ; set mode to low-power and OSR=3
 
 	ld A,(z_disable)
-	ld (z_mask),A    ; Disable impedance scheduling
-		
+	ld (z_mask),A    ; disable impedance scheduling
 	ret
-    
+
 ; -----------------------------------------------
 ; Boot Program.
 ; -----------------------------------------------
@@ -1285,7 +1291,16 @@ boot:
 	ld (sx3x4_copy),A
 	ld (mmu_sx3x4),A
 		
+; Start the first conversion only when temperature
+; transmission is enabled. Leave the loaded timer and
+; all transmit indices at their configured phases.
+
+	ld A,(temp_xpd)
+	sub A,(0)
+	jp z,boot_bma_config
 	call tmp_measure
+
+boot_bma_config:
 	call bma_config
 
 ; Initialize the random number generator with the bottom
@@ -1325,42 +1340,19 @@ boot:
 ; Telemetry Dispatcher
 ; -----------------------------------------------
 
-; The Telemetry Dispatcher provides the transmission side 
-; of the telemetry protocol. It executes in full only 
-; once every td_pd times it is called. During message
-; transmission, the microcontroller clock is stopped
-; and the microcontroller halts until transmission
-; is complete, then it keeps running.
-
-; Determine if we need to do anything for this dispatch 
-; request. We read and decrement the dispatch counter. If
-; zero, we continue with dispatch of ADC samples. Otherwise
-; we check to see if we should transmit one of the other 
-; sensor values.
+; Visit each telemetry record once per MCK period. IX walks
+; the channel, period, and index fields. B counts signals in
+; Sample Memory address order. C and D hold the current
+; channel and period.
 
 telemetry_dispatcher:
-    ld A,(td_idx)
-    sub A,(1)
-    ld (td_idx),A
-    jp nz,td_acc
-    ld A,(td_pd)
-    ld (td_idx),A
-    	
-; Transmit accumulated analog input samples according
-; to their transmit periods. Acquisition and accumulation
-; of ADC samples take place autonomously in firmware.
-; We use B for the sample memory address, C for the
-; channel number, and D for the transmit period.
-; IX traverses the configuration.
-
-td_x1:
 	ld A,(sm_x1)
 	ld (reg_B),A
 	ld A,(x1_xch_ptr)
 	push A
 	pop IX
 
-td_adc_loop:
+td_loop:
 	ld A,(IX)
 	ld (reg_C),A
 	inc IX
@@ -1368,126 +1360,47 @@ td_adc_loop:
 	ld (reg_D),A
 	inc IX
 	sub A,(0)
-	jp z,td_adc_next
+	jp z,td_next
 
-; Decrement the transmit index. If it reaches zero,
-; reload it with the transmit period and transmit.
+; Decrement the enabled signal's index. When it reaches
+; zero, reload the period and transmit the selected sample.
 
 	ld A,(IX)
 	sub A,(1)
 	ld (IX),A
-	jp nz,td_adc_next
+	jp nz,td_next
 	ld A,(reg_D)
 	ld (IX),A
-
-; Select sample memory and telemetry channel.
-
 	ld A,(reg_B)
 	ld (mmu_saddr),A
 	ld A,(reg_C)
 	ld (mmu_xch),A
-
-; Transmit the sample.
-
 	ld A,(tx_mask)
 	ld (mmu_dack),A
 
-; Clear the accumulated sample.
+; Hardware suspends the processor clock until transmission
+; completes. Clear each transmitted ADC sum, and retain
+; digital samples for subsequent transmissions.
 
+	ld A,(reg_B)
+	sub A,(num_adc)
+	jp nc,td_next
 	ld A,(sdrstacc_mask)
 	ld (mmu_sacc),A
 	ld A,(sdwrsm_mask)
 	ld (mmu_sacc),A
 
-; Advance to the next analog input.
-
-td_adc_next:
+td_next:
 	inc IX
 	ld A,(reg_B)
 	add A,(1)
 	ld (reg_B),A
-	sub A,(4)
-	jp nz,td_adc_loop
+	sub A,(num_signals)
+	jp nz,td_loop
 
-td_adc_done:
-
-; Transmit temperature measurement.
-
-td_temp:
-	ld A,(temp_txpd)
-	sub A,(0)
-	jp z,td_temp_done
-	ld A,(temp_idx)
-	sub A,(1)
-	ld (temp_idx),A
-	jp nz,td_temp_done
-	ld A,(temp_txpd)
-	ld (temp_idx),A
-	ld A,(sm_temp)
-	ld (mmu_saddr),A
-	ld A,(temp_txch)
-	ld (mmu_xch),A
-	ld A,(tx_mask)
+	ld A,(td_mask)
 	ld (mmu_dack),A
-td_temp_done:
-
-; Transmit one acceleration coordinate according to
-; the acquisition phase. The Sensor Reader has already
-; incremented rt_0, so subtract one before masking.
-
-td_acc:
-    ld A,(acc_txpd)
-    sub A,(0)
-    jp z,td_done
-
-    ld A,(rt_0)
-    sub A,(1)
-    and A,(0x03)
-    ld (reg_B),A
-    sub A,(3)
-    jp z,td_acc_count
-
-; Transmit only when the acceleration index is one.
-
-    ld A,(acc_idx)
-    sub A,(1)
-    jp nz,td_done
-
-; Obtain the telemetry channel for this coordinate.
-
-    ld A,(reg_B)
-    add A,(acc_xch_ptr)
-    push A
-    pop IX
-    ld A,(IX)
-    sub A,(0)
-    jp z,td_done
-    ld (mmu_xch),A
-
-; Select Sample Memory and transmit.
-
-    ld A,(reg_B)
-    add A,(sm_accx)
-    ld (mmu_saddr),A
-    ld A,(tx_mask)
-    ld (mmu_dack),A
-    jp td_done
-
-; Phase three: advance the acceleration index.
-; Reload it with the period when it reaches zero.
-
-td_acc_count:
-    ld A,(acc_idx)
-    sub A,(1)
-    ld (acc_idx),A
-    jp nz,td_done
-    ld A,(acc_txpd)
-    ld (acc_idx),A
-
-td_done:
-    ld A,(td_mask)
-    ld (mmu_dack),A
-    ret
+	ret
 
 ; -----------------------------------------------
 ; Command Interpreter
@@ -1790,19 +1703,15 @@ annc_transmit:
 
 sensor_reader:
 
-; Read the TMP117 and load into sample memory. We advance
-; the temperature timer only in phase three.
-	
+; Advance the enabled TMP117 measurement timer once per MCK
+; period. Its high byte counts 250-ms intervals.
+
 sr_temp:
-	ld A,(temp_txpd)
+	ld A,(temp_xpd)
 	sub A,(0)
 	jp z,sr_temp_done
-	ld A,(rt_0)
-    and A,(0x03)
-    sub A,(3)
-    jp nz,sr_temp_done
 	ld A,(temp_mtl)
-	add A,(4)
+	add A,(1)
 	ld (temp_mtl),A
 	ld A,(temp_mth)
 	adc A,(0)
@@ -1819,68 +1728,67 @@ sr_temp:
 	call tmp_measure
 sr_temp_done:
 
-; Read one acceleration coordinate according to the
-; bottom two bits of the volatile run-time counter.
-; Phases 0, 1, and 2 correspond to X, Y, and Z.
-; Phase 3 is reserved for other I2C sensors.
+; IX traverses the X, Y, and Z telemetry records. D selects
+; the coordinate (0-2). Read every enabled axis whose index
+; is one. The dispatcher will decrement and reload the index.
 
 sr_acc:
-    ld A,(acc_txpd)
-    sub A,(0)
-    jp z,sr_acc_done
-    ld A,(acc_idx)
-    sub A,(1)
-    jp nz,sr_acc_done
+	ld A,(0)
+	ld (reg_D),A
+	ld A,(xacc_xch_ptr)
+	push A
+	pop IX
 
-; Obtain the acceleration coordinate index.
-
-    ld A,(rt_0)
-    and A,(0x03)
-    ld (reg_D),A
-    sub A,(3)
-    jp z,sr_acc_done
-
-; Check if transmission of this coordinate is enabled.
-
-    ld A,(reg_D)
-    add A,(acc_xch_ptr)
-    push A
-    pop IX
-    ld A,(IX)
-    sub A,(0)
-    jp z,sr_acc_done
+sr_acc_loop:
+	inc IX           ; channel to period
+	ld A,(IX)
+	inc IX           ; period to index
+	sub A,(0)
+	jp z,sr_acc_next
+	ld A,(IX)
+	sub A,(1)
+	jp nz,sr_acc_next
 
 ; Calculate the BMA400 register address.
 
-    ld A,(reg_D)
-    clrf
-    rl A
-    add A,(bma_x)
-    ld (reg_L),A
+	ld A,(reg_D)
+	clrf
+	rl A
+	add A,(bma_x)
+	ld (reg_L),A
 
-; Read two bytes from the BMA400.
+; Save the telemetry record pointer while IX addresses the
+; two-byte I2C receive buffer.
 
-    ld A,(bma_addr)
-    ld (reg_H),A
-    ld A,(2)
-    ld (reg_C),A
-    ld A,(scr_0_ptr)
-    push A
-    pop IX
-    call i2c_rd
+	ld A,(bma_addr)
+	ld (reg_H),A
+	ld A,(2)
+	ld (reg_C),A
+	push IX
+	ld A,(scr_0_ptr)
+	push A
+	pop IX
+	call i2c_rd
+	pop IX
 
 ; Load the measurement into Sample Memory.
 
-    ld A,(scr_1)
-    ld (reg_B),A
-    ld A,(scr_0)
-    ld (reg_C),A
-    ld A,(reg_D)
-    add A,(sm_accx)
-    ld (mmu_saddr),A
-    call sample_load12
+	ld A,(scr_1)
+	ld (reg_B),A
+	ld A,(scr_0)
+	ld (reg_C),A
+	ld A,(reg_D)
+	add A,(sm_accx)
+	ld (mmu_saddr),A
+	call sample_load12
 
-sr_acc_done:
+sr_acc_next:
+	inc IX           ; index to next channel
+	ld A,(reg_D)
+	add A,(1)
+	ld (reg_D),A
+	sub A,(num_acc)
+	jp nz,sr_acc_loop
 
 ; Increment the volatile nineteem-bit run-time 
 ; counter. If we are at a 256 / 1025 Hz = 250 ms 
