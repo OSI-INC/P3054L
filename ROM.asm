@@ -8,9 +8,8 @@
 ; Addresses 0x300 to 0x3FF are occupied by the process RAM. 
 ; In this region, we can read and write using the RMC5's index 
 ; register, IX, by loading IX with an offset from address 0x300.
-; In order to make more space for instructions, we have
-; refrained from using the first 32 bytes of RAM so as to
-; make space for 16 more instructions. We have also worked hard
+; We use the upper 128 bytes for process data, leaving
+; 960 words available for instructions. We have also worked hard
 ; to reduce the code size, including using tail calls whenever
 ; we can, so if you see a jump where you expect a return, it's
 ; a tail call.
@@ -167,8 +166,6 @@ const key_confl    0x65
 ; Signal quantifiers.
 
 const num_signals     8
-const num_adc         4
-const num_acc         3
 
 ; The key locations and block pointer. 
 
@@ -193,14 +190,12 @@ const conf_r07   0x03C7
 ; zero and then reset to the period. By assigning different 
 ; values to the index during boot, the configuration generator 
 ; can control the distribution of sampling and transmission
-; across multiple MCK periods. We place all three-byte 
-; records for all the signals together because this 
-; simplifies our Sensor Readout and Telemetry Dispatch 
-; routines.
+; across multiple MCK periods. An enabled index is in the range
+; 1 through the period. A disabled period and index are both zero.
 
 const x1_xch     0x03C8 ; X1 Transmit Channel Number
-const x1_xch_ptr   0xC8 ; X1 Transmit Channel Pointer
 const x1_xpd     0x03C9 ; X1 Transmit Period
+const x1_xpd_ptr   0xC9 ; First transmit period in the configuration block
 const x1_idx     0x03CA ; X1 Transmit Index
 const x2_xch     0x03CB ; X2 Transmit Channel Number
 const x2_xpd     0x03CC ; X2 Transmit Period
@@ -212,7 +207,6 @@ const x4_xch     0x03D1 ; X4 Transmit Channel Number
 const x4_xpd     0x03D2 ; X4 Transmit Period
 const x4_idx     0x03D3 ; X4 Transmit Index
 const xacc_xch   0x03D4 ; X Acc Channel
-const xacc_xch_ptr 0xD4 ; X Acc Channel Pointer
 const xacc_xpd   0x03D5 ; X Acc Transmit Period
 const xacc_idx   0x03D6 ; X Acc Transmit Index
 const yacc_xch   0x03D7 ; Y Acc Channel
@@ -1139,7 +1133,29 @@ configuration_reader:
 	ld A,(conf_keyl)
 	sub A,(key_confl)
 	jp nz,conf_default
-	ret
+
+; Older blocks can contain a stale index for a disabled signal.
+; Clear only those indices, preserving all enabled phases in RAM.
+
+	ld A,(x1_xpd_ptr)
+	push A
+	pop IX
+	ld A,(num_signals)
+	ld (reg_C),A
+conf_period:
+	ld A,(IX)
+	sub A,(0)
+	inc IX
+	jp nz,conf_next
+	ld (IX),A
+conf_next:
+	inc IX
+	inc IX
+	ld A,(reg_C)
+	sub A,(1)
+	ld (reg_C),A
+	jp nz,conf_period
+	jp conf_pressure
 
 ; Invalid configuration key. Establish default values in
 ; Process RAM. X1-X4 transmit at 256 SPS with successive
@@ -1210,6 +1226,13 @@ conf_default:
 
 	ld A,(z_disable)
 	ld (z_mask),A    ; disable impedance scheduling
+
+; Pressure is reserved in both stored and default configurations.
+
+conf_pressure:
+	ld A,(0)
+	ld (p_xpd),A
+	ld (p_idx),A
 	ret
 
 ; -----------------------------------------------
@@ -1335,65 +1358,135 @@ boot:
 ; Telemetry Dispatcher
 ; -----------------------------------------------
 
-; Visit each telemetry record once per MCK period. IX walks
-; the channel, period, and index fields. B counts signals in
-; Sample Memory address order. C and D hold the current
-; channel and period.
+; Visit the eight indices in sample memory order. Subtracting one
+; from a zero index sets carry, so skip the store. For an enabled
+; signal, store the decremented index and transmit when it is zero.
 
 telemetry_dispatcher:
-	ld A,(sm_x1)
-	ld (reg_B),A
-	ld A,(x1_xch_ptr)
-	push A
-	pop IX
-
-td_loop:
-	ld A,(IX)
-	ld (reg_C),A
-	inc IX
-	ld A,(IX)
-	ld (reg_D),A
-	inc IX
-	sub A,(0)
-	jp z,td_next
-
-; Decrement the enabled signal's index. When it reaches
-; zero, reload the period and transmit the selected sample.
-
-	ld A,(IX)
+td_x1:
+	ld A,(x1_idx)
 	sub A,(1)
-	ld (IX),A
-	jp nz,td_next
-	ld A,(reg_D)
-	ld (IX),A
-	ld A,(reg_B)
+	jp c,td_x2
+	ld (x1_idx),A
+	jp nz,td_x2
+	ld A,(x1_xpd)
+	ld (x1_idx),A
+	ld A,(sm_x1)
 	ld (mmu_saddr),A
-	ld A,(reg_C)
-	ld (mmu_xch),A
-	ld A,(tx_mask)
+	ld A,(x1_xch)
+	call td_adc
+
+td_x2:
+	ld A,(x2_idx)
+	sub A,(1)
+	jp c,td_x3
+	ld (x2_idx),A
+	jp nz,td_x3
+	ld A,(x2_xpd)
+	ld (x2_idx),A
+	ld A,(sm_x2)
+	ld (mmu_saddr),A
+	ld A,(x2_xch)
+	call td_adc
+
+td_x3:
+	ld A,(x3_idx)
+	sub A,(1)
+	jp c,td_x4
+	ld (x3_idx),A
+	jp nz,td_x4
+	ld A,(x3_xpd)
+	ld (x3_idx),A
+	ld A,(sm_x3)
+	ld (mmu_saddr),A
+	ld A,(x3_xch)
+	call td_adc
+
+td_x4:
+	ld A,(x4_idx)
+	sub A,(1)
+	jp c,td_xacc
+	ld (x4_idx),A
+	jp nz,td_xacc
+	ld A,(x4_xpd)
+	ld (x4_idx),A
+	ld A,(sm_x4)
+	ld (mmu_saddr),A
+	ld A,(x4_xch)
+	call td_adc
+
+td_xacc:
+	ld A,(xacc_idx)
+	sub A,(1)
+	jp c,td_yacc
+	ld (xacc_idx),A
+	jp nz,td_yacc
+	ld A,(xacc_xpd)
+	ld (xacc_idx),A
+	ld A,(sm_accx)
+	ld (mmu_saddr),A
+	ld A,(xacc_xch)
+	call td_transmit
+
+td_yacc:
+	ld A,(yacc_idx)
+	sub A,(1)
+	jp c,td_zacc
+	ld (yacc_idx),A
+	jp nz,td_zacc
+	ld A,(yacc_xpd)
+	ld (yacc_idx),A
+	ld A,(sm_accy)
+	ld (mmu_saddr),A
+	ld A,(yacc_xch)
+	call td_transmit
+
+td_zacc:
+	ld A,(zacc_idx)
+	sub A,(1)
+	jp c,td_temp
+	ld (zacc_idx),A
+	jp nz,td_temp
+	ld A,(zacc_xpd)
+	ld (zacc_idx),A
+	ld A,(sm_accz)
+	ld (mmu_saddr),A
+	ld A,(zacc_xch)
+	call td_transmit
+
+td_temp:
+	ld A,(temp_idx)
+	sub A,(1)
+	jp c,td_done
+	ld (temp_idx),A
+	jp nz,td_done
+	ld A,(temp_xpd)
+	ld (temp_idx),A
+	ld A,(sm_temp)
+	ld (mmu_saddr),A
+	ld A,(temp_xch)
+	call td_transmit
+
+td_done:
+	ld A,(td_mask)
 	ld (mmu_dack),A
+	ret
 
-; Hardware suspends the processor clock until transmission
-; completes. Clear each transmitted ADC sum, and retain
-; digital samples for subsequent transmissions.
+; Transmit the selected sample on channel A. Hardware suspends
+; the processor clock until transmission completes. Only an ADC
+; transmission clears the selected accumulator.
 
-	ld A,(reg_B)
-	sub A,(num_adc)
-	jp nc,td_next
+td_adc:
+	call td_transmit
 	ld A,(sdrstacc_mask)
 	ld (mmu_sacc),A
 	ld A,(sdwrsm_mask)
 	ld (mmu_sacc),A
+	ret
 
-td_next:
-	inc IX
-	ld A,(reg_B)
-	add A,(1)
-	ld (reg_B),A
-	sub A,(num_signals)
-	jp nz,td_loop
-	
-	ld A,(td_mask)
+td_transmit:
+	ld (mmu_xch),A
+	ld A,(tx_mask)
 	ld (mmu_dack),A
 	ret
 
@@ -1723,67 +1816,35 @@ sr_temp:
 	call tmp_measure
 sr_temp_done:
 
-; IX traverses the X, Y, and Z telemetry records. D selects
-; the coordinate (0-2). Read every enabled axis whose index
-; is one. The dispatcher will decrement and reload the index.
+; Read each axis whose index is one. The dispatcher decrements
+; the indices after the Sensor Reader has finished all three checks.
 
-sr_acc:
-	ld A,(0)
-	ld (reg_D),A
-	ld A,(xacc_xch_ptr)
-	push A
-	pop IX
-
-sr_acc_loop:
-	inc IX           ; channel to period
-	ld A,(IX)
-	inc IX           ; period to index
-	sub A,(0)
-	jp z,sr_acc_next
-	ld A,(IX)
+sr_accx:
+	ld A,(xacc_idx)
 	sub A,(1)
-	jp nz,sr_acc_next
-
-; Calculate the BMA400 register address.
-
-	ld A,(reg_D)
-	clrf
-	rl A
-	add A,(bma_x)
-	ld (reg_L),A
-
-; Save the telemetry record pointer while IX addresses the
-; two-byte I2C receive buffer.
-
-	ld A,(bma_addr)
-	ld (reg_H),A
-	ld A,(2)
-	ld (reg_C),A
-	push IX
-	ld A,(scr_0_ptr)
-	push A
-	pop IX
-	call i2c_rd
-	pop IX
-
-; Load the measurement into Sample Memory.
-
-	ld A,(scr_1)
-	ld (reg_B),A
-	ld A,(scr_0)
-	ld (reg_C),A
-	ld A,(reg_D)
-	add A,(sm_accx)
+	jp nz,sr_accy
+	ld A,(sm_accx)
 	ld (mmu_saddr),A
-	call sample_load12
+	ld A,(bma_x)
+	call sr_acc_read
 
-sr_acc_next:
-	inc IX           ; index to next channel
-	ld A,(reg_D)
-	add A,(1)
-	ld (reg_D),A
-	sub A,(num_acc)
-	jp nz,sr_acc_loop
+sr_accy:
+	ld A,(yacc_idx)
+	sub A,(1)
+	jp nz,sr_accz
+	ld A,(sm_accy)
+	ld (mmu_saddr),A
+	ld A,(bma_y)
+	call sr_acc_read
+
+sr_accz:
+	ld A,(zacc_idx)
+	sub A,(1)
+	jp nz,sr_runtime
+	ld A,(sm_accz)
+	ld (mmu_saddr),A
+	ld A,(bma_z)
+	call sr_acc_read
 
 ; Increment the volatile nineteen-bit run-time 
 ; counter. If we are at a 256 / 1024 Hz = 250 ms 
@@ -1880,6 +1941,25 @@ sr_runtime_done:
 	ld (mmu_dack),A
 	ret
 	
+; Read two bytes from BMA400 register A into the selected sample
+; memory location. Modifies A, F, IX, B, C, E, H, L, scr_0 and scr_1.
+
+sr_acc_read:
+	ld (reg_L),A
+	ld A,(bma_addr)
+	ld (reg_H),A
+	ld A,(2)
+	ld (reg_C),A
+	ld A,(scr_0_ptr)
+	push A
+	pop IX
+	call i2c_rd
+	ld A,(scr_1)
+	ld (reg_B),A
+	ld A,(scr_0)
+	ld (reg_C),A
+	jp sample_load12
+
 ; -----------------------------------------------
 ; Main Program
 ; -----------------------------------------------
