@@ -96,7 +96,7 @@ const sx3x4_copy 0x038F ; Shadow of mmu_sx3x4 control register
 const rand_state 0x03B9 ; Random number register
 
 ; -----------------------------------------------
-; Run-Time Counter
+; Run-Time and Charge-Consumption Counters
 ; -----------------------------------------------
 
 ; The volatile portion of the run-time counter occupies
