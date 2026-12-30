@@ -100,46 +100,37 @@ const rand_state 0x03B9 ; Random number register
 ; -----------------------------------------------
 
 ; The volatile portion of the run-time counter occupies
-; three bytes in reserved configuration RAM. The NVM record
-; occupies 0x0380-0x038F, with ten significant bytes: the
-; run-time counter and its complements in little-endian order,
-; followed by the charge counter and its complements in
-; big-endian order. The NVM read buffer is 0x03F5-0x03FE.
+; three bytes in reserved configuration RAM. The NVM
+; write record occupies 0x0380-0x038F, with six significant
+; bytes: the sixteen-bit run-time counter, the twenty-four
+; bit charge-consumption counter, and an eight-bit checksum.
+; Both counters are big-endian. The NVM read buffer
+; occupies 0x03F5-0x03FA.
 
-const rt_ptr       0x80 ; NVM write record pointer
-const rt_l       0x0380 ; Run-time counter, LO
-const rt_h       0x0381 ; Run-time counter, HI
-const rt_nl      0x0382 ; Complement of LO
-const rt_nh      0x0383 ; Complement of HI
+const rt_ptr        0x80 ; NVM write record pointer
+const rt_h        0x0380 ; Run-time counter write, HI
+const rt_l        0x0381 ; Run-time counter write, LO
+const charge_h    0x0382 ; Charge counter write, HI
+const charge_m    0x0383 ; Charge counter write, MID
+const charge_l    0x0384 ; Charge counter write, LO
+const rt_chsm     0x0385 ; Counter checksum write
 
-const charge_h   0x0384 ; Charge counter, HI
-const charge_m   0x0385 ; Charge counter, MID
-const charge_l   0x0386 ; Charge counter, LO
-const charge_nh  0x0387 ; Complement of HI
-const charge_nm  0x0388 ; Complement of MID
-const charge_nl  0x0389 ; Complement of LO
+const rt_2        0x03C2 ; Volatile counter, HI
+const rt_1        0x03C3 ; Volatile counter, MID
+const rt_0        0x03C4 ; Volatile counter, LO
 
-const rt_0       0x03C2 ; Volatile counter, LO
-const rt_1       0x03C3 ; Volatile counter, MID
-const rt_2       0x03C4 ; Volatile counter, HI
+const rt_page_a     0x10 ; NVM page, even counter values
+const rt_page_b     0x20 ; NVM page, odd counter values
+const rt_rd_ptr     0xF5 ; NVM read record pointer
+const rt_rd_h     0x03F5 ; Run-time counter read, HI
+const rt_rd_l     0x03F6 ; Run-time counter read, LO
+const charge_rd_h 0x03F7 ; Charge counter read, HI
+const charge_rd_m 0x03F8 ; Charge counter read, MID
+const charge_rd_l 0x03F9 ; Charge counter read, LO
+const rt_rd_chsm  0x03FA
 
-const rt_page_a    0x10 ; NVM page, even counter values
-const rt_page_b    0x20 ; NVM page, odd counter values
-const rt_rd_ptr    0xF5 ; NVM read record pointer
-
-const rt_rd_l      0x03F5
-const rt_rd_h      0x03F6
-const rt_rd_nl     0x03F7
-const rt_rd_nh     0x03F8
-const charge_rd_h  0x03F9
-const charge_rd_m  0x03FA
-const charge_rd_l  0x03FB
-const charge_rd_nh 0x03FC
-const charge_rd_nm 0x03FD
-const charge_rd_nl 0x03FE
-
-const rt_record_len  10 ; Significant bytes in record
-const rt_2_max        8 ; Save period in units of 64 s
+const rt_record_len    6 ; Significant bytes in record
+const rt_2_max         8 ; Save period in units of 64 s
 
 ; -----------------------------------------------
 ; Calibration Block
@@ -890,7 +881,7 @@ lps_config:
 ; the NVM copy of the counter from being corrupted by 
 ; a power failure during a write to NVM. When reading 
 ; The counter, we always have two values to choose from
-; and one of them is should remain valid following
+; and one of them should remain valid following
 ; an interrupted write. The sixteen-bit counter we 
 ; increment every 512 s, and we store it every time we 
 ; increment it.
@@ -918,51 +909,40 @@ runtime_announce:
     ld A,(at_charge_m)
     jp annc_transmit
     		
-; Calculate the complements of the two run-time
-; counter bytes and the three charge counter 
-; bytes. Write the sixteen-byte record to
-; one of two alternating NVM pages, according to
-; the least significant bit of the counter. We 
-; negate the low byte of the run-time counter last
-; so that it is in A to perform the NVM page 
-; selection.
+; Calculate the eight-bit checksum of the run-time
+; and charge-consumption counters. The sum of the
+; five counter bytes and the checksum byte must
+; equal 0xFF modulo 256.
 
 runtime_save:
-    ld A,(charge_h)
+    ld A,(rt_l)
+    add A,(rt_h)
+    add A,(charge_h)
+    add A,(charge_m)
+    add A,(charge_l)
     xor A,(0xFF)
-    ld (charge_nh),A
-    ld A,(charge_m)
-    xor A,(0xFF)
-    ld (charge_nm),A
-    ld A,(charge_l)
-    xor A,(0xFF)
-    ld (charge_nl),A
-	ld A,(rt_h)
-	xor A,(0xFF)
-	ld (rt_nh),A
-	ld A,(rt_l)
-	xor A,(0xFF)
-	ld (rt_nl),A
-    
-; Select the NVM page using the complemented parity.
+    ld (rt_chsm),A
 
-	and A,(1)
-	ld A,(rt_page_b)
-	jp z,rt_save_page
-	ld A,(rt_page_a)
+; Select the NVM page using the run-time counter parity.
+; Even counter values go to page A, odd to page B.
+
+    ld A,(rt_l)
+    and A,(1)
+    ld A,(rt_page_a)
+    jp z,rt_save_page
+    ld A,(rt_page_b)
 rt_save_page:
-	ld (reg_L),A
-	ld A,(0)
-	ld (reg_H),A
-	
-; Write one sixteen-byte page from Process RAM. We
-; use a tail call to go to the write routine.
+    ld (reg_L),A
+    ld A,(0)
+    ld (reg_H),A
 
-	ld A,(rt_ptr)
-	push A
-	pop IX
-	ld A,(1)
-	jp nvm_wr16
+; Write one sixteen-byte page from Process RAM.
+
+    ld A,(rt_ptr)
+    push A
+    pop IX
+    ld A,(1)
+    jp nvm_wr16
 
 ; Initialize the run-time and charge-consumption 
 ; counters to zero. Read both NVM records, retaining 
@@ -1000,31 +980,19 @@ runtime_read_page:
 	pop IX
 	call i2c_rd
 
-; Check both complementary bytes of the run-time
-; counter and all three complementary bytes of the 
-; charge counter.
+; Validate the checksum of the counter record.
+; The sum of all six significant bytes must
+; equal 0xFF modulo 256.
 
-	ld A,(rt_rd_l)
-	xor A,(rt_rd_nl)
-	sub A,(0xFF)
-	jp nz,runtime_read_done
-	ld A,(rt_rd_h)
-	xor A,(rt_rd_nh)
-	sub A,(0xFF)
-    jp nz,runtime_read_done
-    ld A,(charge_rd_h)
-    xor A,(charge_rd_nh)
+    ld A,(rt_rd_l)
+    add A,(rt_rd_h)
+    add A,(charge_rd_h)
+    add A,(charge_rd_m)
+    add A,(charge_rd_l)
+    add A,(rt_rd_chsm)
     sub A,(0xFF)
     jp nz,runtime_read_done
-    ld A,(charge_rd_m)
-    xor A,(charge_rd_nm)
-    sub A,(0xFF)
-    jp nz,runtime_read_done
-    ld A,(charge_rd_l)
-    xor A,(charge_rd_nl)
-    sub A,(0xFF)
-    jp nz,runtime_read_done
-
+    
 ; Compare the candidate counter with the existing
 ; counter using sixteen-bit subtraction.
 
@@ -1387,7 +1355,8 @@ boot:
 		
 ; Initialize the volatile run-time counters, recover the 
 ; non-volatile run-time and charge consumption counters 
-; from NVM, and announce the accumulated operating time.
+; from NVM, and announce the accumulated operating time
+; and charge consumption.
 
 	ld A,(0)
 	ld (rt_0),A
