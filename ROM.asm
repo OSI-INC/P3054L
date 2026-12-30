@@ -1785,8 +1785,8 @@ sr_acc_next:
 	sub A,(num_acc)
 	jp nz,sr_acc_loop
 
-; Increment the volatile nineteem-bit run-time 
-; counter. If we are at a 256 / 1025 Hz = 250 ms 
+; Increment the volatile nineteen-bit run-time 
+; counter. If we are at a 256 / 1024 Hz = 250 ms 
 ; boundary, we will do some maintenance, otherwise 
 ; we are done.
 
