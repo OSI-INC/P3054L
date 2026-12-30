@@ -271,6 +271,10 @@ const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 const p_ctrl1    0x03F0 ; CTRL_REG1
 const p_ctrl_ptr   0xF0 ; CTRL_REG1 Pointer
 const p_ctrl2    0x03F1 ; CTRL_REG2
+const p_buff_ptr   0xF2 ; Pressure Buffer Pointer
+const p_buff_xl  0x03F2 ; Pressure Buffer XL
+const p_buff_l   0x03F3 ; Pressure Buffer L
+const p_buff_h   0x03F4 ; Pressure Buffer H
 
 ; -----------------------------------------------
 ; Auxiliary Message Types
@@ -384,6 +388,8 @@ const lps_outxl    0x28 ; Pressure output, lowest byte
 const lps_outl     0x29 ; Pressure output, middle byte
 const lps_outh     0x2A ; Pressure output, highest byte
 const lps_sleep    0x00 ; Power-down, for CTRL_REG1
+const lps_1shot    0x00 ; Configure sensor for one-shot.
+const lps_req      0x49 ; Request a new measurement.
 
 ; -----------------------------------------------
 ; Sample Memory Locations
@@ -834,7 +840,7 @@ bma_wr:
 lps_config:
     ld A,(lps_addr)
     ld (reg_H),A
-    ld A,(p_creg1)
+    ld A,(lps_creg1)
     ld (reg_L),A
     ld A,(2)
     ld (reg_C),A
@@ -1875,19 +1881,19 @@ sr_p:
     jp nz,sr_runtime
     ld A,(sm_p)
     ld (mmu_saddr),A
-    ld A,(lps_outl)
+    ld A,(lps_outxl)
     ld (reg_L),A
     ld A,(lps_addr)
     ld (reg_H),A
-    ld A,(2)
+    ld A,(3)
     ld (reg_C),A
-    ld A,(scr_0_ptr)
+    ld A,(p_buff_ptr)
     push A
     pop IX
     call i2c_rd
-    ld A,(scr_1)
+    ld A,(p_buff_h)
     ld (mmu_srlb),A
-    ld A,(scr_0)
+    ld A,(p_buff_l)
     ld (mmu_srlb),A
     call sample_store
 
