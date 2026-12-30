@@ -834,11 +834,11 @@ bma_wr:
 lps_config:
     ld A,(lps_addr)
     ld (reg_H),A
-    ld A,(lps_creg1)
+    ld A,(p_creg1)
     ld (reg_L),A
     ld A,(2)
     ld (reg_C),A
-    ld A,(lps_ctrl_ptr)
+    ld A,(p_ctrl_ptr)
     push A
     pop IX
     jp i2c_wr
