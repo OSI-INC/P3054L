@@ -269,8 +269,9 @@ const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 ; Configuration of the Pressure Sensor.
 
 const p_ctrl1    0x03F0 ; CTRL_REG1
-const p_ctrl_ptr   0xF0 ; CTRL_REG1 Pointer
+const p_ctrl1_ptr  0xF0 ; CTRL_REG1 Pointer
 const p_ctrl2    0x03F1 ; CTRL_REG2
+const p_ctrl2_ptr  0xF1 ; CTRL_REG2 Pointer
 const p_buff_ptr   0xF2 ; Pressure Buffer Pointer
 const p_buff_xl  0x03F2 ; Pressure Buffer XL
 const p_buff_l   0x03F3 ; Pressure Buffer L
@@ -844,7 +845,7 @@ lps_config:
     ld (reg_L),A
     ld A,(2)
     ld (reg_C),A
-    ld A,(p_ctrl_ptr)
+    ld A,(p_ctrl1_ptr)
     push A
     pop IX
     jp i2c_wr
@@ -1172,15 +1173,16 @@ configuration_reader:
 
 ; Invalid configuration key. Establish default values in
 ; Process RAM. X1-X4 transmit at 256 SPS with successive
-; phases. The I2C sensor signals transmit at 32 SPS. Spread
-; their phases and align temperature transmission with its
-; first scheduled read at tick 2048.
+; phases. The accelerometer and temperature signals transmit
+; at 32 SPS. Pressure acquisition and transmission are disabled.
+; Spread the transmission phases and align temperature
+; transmission with its first scheduled read at tick 2048.
 
 conf_default:
 	ld A,(0)
 	ld (p_xpd),A     ; disable pressure readout
 	ld (p_idx),A     ; and transmission
-	ld (p_ctrl1),A   ; put pressure sensor in
+    ld (p_ctrl1),A   ; put pressure sensor in
 	ld (p_ctrl2),A   ; power-down mode
     ld (temp_mth),A  ; zero measurement timer HI
 	ld (temp_mtl),A  ; zero measurement timer LO
@@ -1279,9 +1281,9 @@ boot:
     ld A,(calib_fck)
     ld (mmu_fck),A
 
-; Load the configuration block; and apply the loaded values
-; to firmware registers and TMP117 and the BMA400 sensors
-; as needed.
+; Load the configuration block and apply the loaded values
+; to firmware registers and the TMP117, BMA400, and LPS28DFW
+; sensors as needed.
 
 	call configuration_reader
 	
@@ -1351,12 +1353,6 @@ boot:
 	call runtime_read
 	call runtime_announce
    
-; Clear the command buffer byte count in anticipation
-; of the first command.
-
-	ld A,(0)
-	ld (cmd_cnt),A
-	
 ; Turn off the LED, enable interrupts, release the boot
 ; clock enable, and jump to main program.
 
@@ -1371,7 +1367,7 @@ boot:
 ; Telemetry Dispatcher
 ; -----------------------------------------------
 
-; Visit the eight indices in sample memory order. Subtracting one
+; Visit the nine indices in sample memory order. Subtracting one
 ; from a zero index sets carry, so skip the store. For an enabled
 ; signal, store the decremented index and transmit when it is zero.
 
@@ -1806,11 +1802,11 @@ annc_transmit:
 ; Sensor Reader
 ; -----------------------------------------------
 
-; The Sensor Reader reads the thermometer and the
-; enabled accelerometer coordinates as required by
-; the telemetry protocol, storing their measurements
-; in Sample Memory. It also maintains the run-time
-; counter, periodically saving the accumulated time
+; The Sensor Reader reads the thermometer, the enabled
+; accelerometer coordinates, and the pressure sensor as
+; required by the telemetry protocol, storing their
+; measurements in Sample Memory. It also maintains the 
+; run-time counter, periodically saving the accumulated time
 ; to NVM and announcing it. Acquisition and accumulation
 ; of ADC samples take place autonomously in firmware.
 ; The Sensor Reader runs nominally 1024 times per second.
@@ -1867,7 +1863,7 @@ sr_accy:
 sr_accz:
 	ld A,(zacc_idx)
 	sub A,(1)
-	jp nz,sr_runtime
+	jp nz,sr_p
 	ld A,(sm_accz)
 	ld (mmu_saddr),A
 	ld A,(bma_z)
@@ -1896,6 +1892,14 @@ sr_p:
     ld A,(p_buff_l)
     ld (mmu_srlb),A
     call sample_store
+    ld A,(lps_creg2)
+    ld (reg_L),A
+    ld A,(1)
+    ld (reg_C),A
+    ld A,(p_ctrl2_ptr)
+    push A
+    pop IX
+    call i2c_wr    
 
 ; Increment the volatile nineteen-bit run-time 
 ; counter. If we are at a 256 / 1024 Hz = 250 ms 
@@ -1949,9 +1953,9 @@ sr_runtime_mid:
 
 	ld A,(z_state)
 	sub A,(1)
-	jp nz,sr_runtime_done
-	jp sr_zon
-
+	jp z,sr_zon
+	jp sr_runtime_done
+    
 ; Every 512 seconds, increment and save the
 ; non-volatile run-time counter and announce it.
 
