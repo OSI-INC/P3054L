@@ -102,8 +102,8 @@ const rand_state 0x03B9 ; Random number register
 ; The volatile portion of the run-time counter occupies
 ; three bytes. The non-volatile portion occupies two
 ; bytes, followed by their complements. We reserve
-; locations 0x0350-0x035F for the sixteen-byte NVM
-; write record and 0x0360-0x0363 for the four-byte
+; locations 0x0380-0x038F for the sixteen-byte NVM
+; write record and 0x03BA-0x03BD for the four-byte
 ; NVM read buffer. We use little-endian byte ordering
 ; for storage of the run-time counter.
 
@@ -120,8 +120,8 @@ const rt_page_b    0x20 ; NVM page, odd counter values
 const rt_rd_ptr    0xBA ; Pointer to the read buffer
 const rt_rd_l    0x03BA ; Counter from NVM, LO
 const rt_rd_h    0x03BB ; Counter from NVM, HI
-const rt_rd_nl   0x03BC ; Negated counter from NVM, HI
-const rt_rd_nh   0x03BD ; Negated counter from NVM, LO
+const rt_rd_nl   0x03BC ; Negated counter from NVM, LO
+const rt_rd_nh   0x03BD ; Negated counter from NVM, HI
 const rt_record_len   4 ; Counter and complement, two bytes each
 const rt_2_max        8 ; Non-volatile save period, units of 64 s
 
@@ -224,21 +224,28 @@ const p_xch      0x03E0 ; Pressure Transmit Channel
 const p_xpd      0x03E1 ; Pressure Transmit Period
 const p_idx      0x03E2 ; Pressure Transmit Index
 
-; Configuration of X1-X4 input sampling. Each input has
-; a sample configuration byte. We use bits 0-2 to
-; specify the number of times the ADC word should be
-; shifted left before being added into the accumulator.
-; A shift value of seven disables acquisition. We write
-; these configuration values to firmware registers
-; during boot. Bit zero of the dc_in value selects AC
-; or DC coupling. If set, we have DC coupling.
+; Configuration of X1-X4 input sampling. The configuration
+; generator packs the ADC shift values and coupling selection
+; into two bytes that we copy directly into firmware registers.
+; A shift value of seven disables acquisition. In register
+; SX1X2 we have bits 0-2 specifying the X1 pre-storage left-shift
+; and bits 3-5 specifying the X2 pre-storage left-shift. In 
+; SX3X4 we use bits 0-2 for the X3 left-shift and bits 3-5 
+; for the X4 left-shift. We use SX3X4 bit 6 to select DC
+; coupling for X1-X3. This is the "DC" bit. We use SX3X4 bit
+; 7 to enable impedance measurement, which we also call 
+; "Zon". The Zon bit must be zero in the configuration block.
+; We provide default values for these packed registers that
+; the configuration read routine will fall back on if the
+; configuration block in NVM is invalid.
 
-const dc_in      0x03E3 ; X1-X3 DC-Coupled
-const x1_scfg    0x03E4 ; X1 Sample Configuration
-const x1_scfg_ptr  0xE4 ; X1 Sample Configuration Pointer
-const x2_scfg    0x03E5 ; X2 Sample Configuration
-const x3_scfg    0x03E6 ; X3 Sample Configuration
-const x4_scfg    0x03E7 ; X4 Sample Configuration
+const sx1x2_conf 0x03E3 ; Packed SX1X2 control register
+const sx1x2_def    0x12 ; Default value of SX1X2
+const sx3x4_conf 0x03E4 ; Packed SX3X4 control register
+const sx3x4_def    0x52 ; Default value of SX3X4
+const conf_r37   0x03E5 ; Reserved
+const conf_r38   0x03E6 ; Reserved
+const conf_r39   0x03E7 ; Reserved
 
 ; Scheduled Impedance Measurement
 
@@ -317,7 +324,7 @@ const op_zoff        15 ; Impedance Measurement Off, Supported
 const op_nvmwr       16 ; Non-Volatile Memory Write, Supported
 const op_flash       17 ; Lamp Flash, Supported
 const op_reset       18 ; Reset, Supported
-const op_runtime     19 ; Request Operating Time, Pending
+const op_runtime     19 ; Request Operating Time, Supported
 
 ; -----------------------------------------------
 ; Non-Volatile Memory Constants
@@ -433,7 +440,6 @@ const cmf_mask       0x01
 const boot_mask      0x01
 const booting_mask   0x02
 const tp_mask        0x80
-const dc_mask        0x40
 const msr_mask       0x80
 const msr_clr        0x7F
 const led_mask       0x01
@@ -446,9 +452,6 @@ const cmrst_mask     0x08
 ; Miscellaneous Constants                        
 ; -----------------------------------------------
 
-const num_adcs          4 ; The number ADCs on the board
-const adc_disable    0x07 ; Shift value for disable
-const adc_shift_mask 0x07 ; Extract left shift quantity
 const off_16bs       0x80 ; Convert to offset binary
 const flash_ms         20 ; Lamp flash in milliseconds
 const align12_shifts    4 ; Left shifts to align 12-bit sample in 16-bit word
@@ -860,11 +863,11 @@ lps_config:
 
 ; The run-time counter increments in RAM but is 
 ; saved in NVM. Upon boot, we read the counter from
-; NVM. During operation, we save it to RAM regularly.
-; We use ping-pong buffering to protect the NVM copy
-; of the counter from being corrupted by a power 
-; failure during a write to NVM. When reading the
-; counter, we always have two values to choose from
+; NVM. During operation, we save the counter 
+; regularly to NVM using ping-pong buffering to protect 
+; the NVM copy of the counter from being corrupted by 
+; a power failure during a write to NVM. When reading 
+; The counter, we always have two values to choose from
 ; and one of them is guaranteed to be valid. The
 ; sixteen-bit counter we increment every 512 s, and
 ; we store it every time we increment it.
@@ -1184,72 +1187,72 @@ configuration_reader:
 
 conf_default:
 	ld A,(0)
-	ld (p_xpd),A     ; disable pressure readout
-	ld (p_idx),A     ; and transmission
-    ld (p_ctrl1),A   ; put pressure sensor in
-	ld (p_ctrl2),A   ; power-down mode
-    ld (temp_mth),A  ; zero measurement timer HI
-	ld (temp_mtl),A  ; zero measurement timer LO
-	ld (z_state),A   ; no startup impedance check
+	ld (p_xpd),A       ; disable pressure readout
+	ld (p_idx),A       ; and transmission
+    ld (p_ctrl1),A     ; put pressure sensor in
+	ld (p_ctrl2),A     ; power-down mode
+    ld (temp_mth),A    ; zero measurement timer HI
+	ld (temp_mtl),A    ; zero measurement timer LO
+	ld (z_state),A     ; no startup impedance check
 
 	ld A,(1)
-	ld (x1_xch),A    ; X1 on channel 1
-	ld (x1_idx),A    ; transmit on first dispatch
-	ld (dc_in),A     ; DC coupling
+	ld (x1_xch),A      ; X1 on channel 1
+	ld (x1_idx),A      ; transmit on first dispatch
 
 	ld A,(2)
-	ld (x2_xch),A    ; X2 on channel 2
-	ld (x2_idx),A    ; transmit on second dispatch
-	ld (x1_scfg),A   ; two left shifts for ADC samples
-	ld (x2_scfg),A   ; apply to x1-x4.
-	ld (x3_scfg),A
-	ld (x4_scfg),A
+	ld (x2_xch),A      ; X2 on channel 2
+	ld (x2_idx),A      ; transmit on second dispatch
 
 	ld A,(3)
-	ld (x3_xch),A    ; X3 on channel 3
-	ld (x3_idx),A    ; transmit on third dispatch
+	ld (x3_xch),A      ; X3 on channel 3
+	ld (x3_idx),A      ; transmit on third dispatch
 
 	ld A,(4)
-	ld (x4_xch),A    ; X4 on channel 4
-	ld (x4_idx),A    ; transmit on forth dispatch
-	ld (x1_xpd),A    ; ADC transmit periods in MCK cycles
-	ld (x2_xpd),A    ; apply to x1-x4
+	ld (x4_xch),A      ; X4 on channel 4
+	ld (x4_idx),A      ; transmit on fourth dispatch
+	ld (x1_xpd),A      ; ADC transmit periods in MCK cycles
+	ld (x2_xpd),A      ; apply to x1-x4
 	ld (x3_xpd),A
 	ld (x4_xpd),A
 
 	ld A,(5)
-	ld (xacc_xch),A  ; X acceleration on channel 5
-	ld (xacc_idx),A  ; transmit on fifth dispatch
+	ld (xacc_xch),A    ; X acceleration on channel 5
+	ld (xacc_idx),A    ; transmit on fifth dispatch
 	ld A,(6)
-	ld (yacc_xch),A  ; Y acceleration on channel 6
+	ld (yacc_xch),A    ; Y acceleration on channel 6
 	ld A,(14)
-	ld (yacc_idx),A  ; transmit on fourteenth dispatch
+	ld (yacc_idx),A    ; transmit on fourteenth dispatch
 	ld A,(7)
-	ld (zacc_xch),A  ; Z acceleration on channel 7
+	ld (zacc_xch),A    ; Z acceleration on channel 7
 	ld A,(23)
-	ld (zacc_idx),A  ; transmit on twenty-third dispatch
+	ld (zacc_idx),A    ; transmit on twenty-third dispatch
 
 	ld A,(8)
-	ld (temp_xch),A  ; temperature on channel 8
-	ld (temp_mpd),A  ; temperature measurement period 8 * 250 ms
+	ld (temp_xch),A    ; temperature on channel 8
+	ld (temp_mpd),A    ; temperature measurement period 8 * 250 ms
 
 	ld A,(32)
-	ld (xacc_xpd),A  ; I2C sensor transmit periods in MCK cycles
+	ld (xacc_xpd),A    ; I2C sensor transmit periods in MCK cycles
 	ld (yacc_xpd),A 
 	ld (zacc_xpd),A
 	ld (temp_xpd),A
-	ld (temp_idx),A  ; transmit on thirty-second dispatch
+	ld (temp_idx),A    ; transmit on thirty-second dispatch
 
 	ld A,(bma_f1)
-	ld (acc_rate),A  ; set fileter to filter one
+	ld (acc_rate),A    ; set filter to filter one
 	ld A,(bma_r2g)
-	ld (acc_range),A ; set accelerometer range to +-2g
+	ld (acc_range),A   ; set accelerometer range to +-2g
 	ld A,(bma_lpm3)
-	ld (acc_state),A ; set mode to low-power and OSR=3
+	ld (acc_state),A   ; set mode to low-power and OSR=3
 
 	ld A,(z_disable)
-	ld (z_mask),A    ; disable impedance scheduling
+	ld (z_mask),A      ; disable impedance scheduling
 
+    ld A,(sx1x2_def)   ; set up the default shift
+    ld (sx1x2_conf),A  ; and coupling for the
+    ld A,(sx3x4_def)   ; analog inputs.
+    ld (sx3x4_conf),A 
+    
 conf_done:
 	ret
 
@@ -1285,47 +1288,16 @@ boot:
 
 	call configuration_reader
 	
-; Pack the X1 and X2 shift values into the SX1X2 register.
-	
-	ld A,(x2_scfg)
-	and A,(adc_shift_mask)
-	clrf
-	rl A
-	rl A
-	rl A
-	ld (reg_B),A
-	ld A,(x1_scfg)
-	and A,(adc_shift_mask)
-	or A,(reg_B)
-	ld (mmu_sx1x2),A
+; Apply the packed ADC configuration bytes directly to
+; the firmware control registers. Retain a copy of SX3X4
+; for use by the impedance measurement routines.
 
-; Pack the X3 and X4 shift values into the SX3X4 register.
-; Move bit zero of dc_in to bit six of SX3X4 to select
-; AC or DC coupling. Leave the impedance measurement
-; enable bit cleared. We save a copy of this SX3X4 control
-; register.
-
-	ld A,(x4_scfg)
-	and A,(adc_shift_mask)
-	clrf
-	rl A
-	rl A
-	rl A
-	ld (reg_B),A
-	ld A,(x3_scfg)
-	and A,(adc_shift_mask)
-	or A,(reg_B)
-	ld (reg_B),A
-	ld A,(dc_in)
-	and A,(0x01)
-	clrf
-	rr A
-	rr A
-	rr A
-	or A,(reg_B)
-	ld (sx3x4_copy),A
-	ld (mmu_sx3x4),A
-		
+    ld A,(sx1x2_conf)
+    ld (mmu_sx1x2),A
+    ld A,(sx3x4_conf)
+    ld (sx3x4_copy),A
+    ld (mmu_sx3x4),A
+    		
 ; Configure the TMP117 for one-shot operation even
 ; when temperature transmission is disabled. After
 ; the first conversion, the TMP117 enters shutdown.
@@ -1920,9 +1892,9 @@ sr_runtime:
 	jp nc,sr_runtime_done
 	
 ; If we are at a 64-s boundary, we have one set of
-; things do, otherwise a different set of things to
-; do. The mid-byte of the nineteen-bit volatile 
-; counter increments every 64 s.
+; things to do, otherwise a different set of things 
+; to do. The mid-byte increments every 250 ms and 
+; rolls over every 64 s.
 
 	ld A,(rt_1)
 	adc A,(0)
