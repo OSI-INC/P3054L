@@ -375,7 +375,7 @@ const bma_sleep    0x00 ; Sleep mode, for CONFIG0
 const bma_lpm      0x01 ; Low-Power mode, for CONFIG0
 const bma_lpm3     0x61 ; Low-power mode, OSR 3, for CONFIG0
 const bma_nm       0x02 ; Normal mode, for CONFIG0
-const bma_mode_mask 0x03 ; Power mode bits in CONFIG0
+const bma_pm_mask  0x03 ; Power mode bits in CONFIG0
 const bma_r2g      0x06 ; Range +-2g, for CONFIG1
 const bma_r16g     0xC6 ; Range +-16g, for CONFIG1
 const bma_f1       0x00 ; Filter one, for CONFIG2
@@ -415,7 +415,7 @@ const sm_temp      0x07 ; Temperature
 const sm_p         0x08 ; Pressure
 const sm_payload   0x0E ; Announcement Payload Message
 const sm_identity  0x0F ; Announcement Identity Message
-const sm_digital_end 0x09 ; First empty sample location
+const sm_end       0x09 ; First empty sample location
 
 ; -----------------------------------------------
 ; Bit Masks and Bit Clears for Control Registers.
@@ -1431,7 +1431,7 @@ td_x4:
 
 td_xacc:
     ld A,(acc_state)
-    and A,(bma_mode_mask)
+    and A,(bma_pm_mask)
     jp z,td_digital_sleep
 
     ld A,(sm_accx)
@@ -1484,7 +1484,7 @@ td_digital_next:
     ld A,(reg_B)
     add A,(1)
     ld (reg_B),A
-    sub A,(sm_p+1)
+    sub A,(sm_end)
     jp nz,td_digital_loop
     
 ; Done with dispatch.
@@ -1842,7 +1842,7 @@ sr_temp_done:
 ; checking its configuration block state byte.
 
     ld A,(acc_state)
-    and A,(bma_mode_mask)
+    and A,(bma_pm_mask)
     jp z,sr_p
 
 ; Read the BMA400 accelerometer. We read each axis whose index is 
