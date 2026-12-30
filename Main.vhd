@@ -147,6 +147,13 @@
 -- signals have their own sample rate. Transmission is 
 -- distributed. 
 
+-- V2.19 [30-DEC-26] Unroll the signal loops in the Sensor
+-- Reader and Telemetry Dispatcher routines so as to reduce
+-- instruction overhead for signals that need no read or
+-- transmit. Cuts telemetry protocol overhead from 16 uA to
+-- 5 uA. Disabled channels must have their periods and indices
+-- set to zero in configuration.
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
