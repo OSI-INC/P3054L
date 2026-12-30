@@ -1266,12 +1266,6 @@ boot:
 	ld A,(led_mask)
 	ld (mmu_led),A
 
-; Clear the command buffer byte count in anticipation
-; of the first command.
-
-	ld A,(0)
-	ld (cmd_cnt),A
-
 ; Load calibration block and apply the loaded values 
 ; to firmware registers as needed.
 
@@ -1357,12 +1351,13 @@ boot:
 ; clock enable, and jump to main program.
 
 	ld A,(0)
+	ld (cmd_cnt),A
 	ld (mmu_led),A
 	clri
 	ld A,(tp_mask)
 	ld (mmu_rst),A
 	jp main
-	
+    	
 ; -----------------------------------------------
 ; Telemetry Dispatcher
 ; -----------------------------------------------
