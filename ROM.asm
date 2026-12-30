@@ -71,6 +71,11 @@ const scr_0_ptr    0x8D
 const scr_1      0x038E
 const scr_1_ptr    0x8E
 
+; The calibration read fills this byte at boot with interrupts
+; disabled. During operation it belongs to the interrupt handler.
+
+const saved_sr   0x03BE ; Status register at interrupt entry
+
 ; -----------------------------------------------
 ; Command Interpreter Variables
 ; -----------------------------------------------
@@ -163,10 +168,6 @@ const conf_len       64
 const key_confh    0x87
 const key_confl    0x65
 
-; Signal quantifiers.
-
-const num_signals     8
-
 ; The key locations and block pointer. 
 
 const conf_ptr     0xC0 
@@ -195,7 +196,6 @@ const conf_r07   0x03C7
 
 const x1_xch     0x03C8 ; X1 Transmit Channel Number
 const x1_xpd     0x03C9 ; X1 Transmit Period
-const x1_xpd_ptr   0xC9 ; First transmit period in the configuration block
 const x1_idx     0x03CA ; X1 Transmit Index
 const x2_xch     0x03CB ; X2 Transmit Channel Number
 const x2_xpd     0x03CC ; X2 Transmit Period
@@ -946,10 +946,10 @@ interrupt:
 	push A
 	push IX
 
-; Read the status register and push it onto the stack. 
+; Save the status register before acknowledging IRQ.
 
 	ld A,(mmu_sr)
-	push A
+	ld (saved_sr),A
 
 ; Acknowledge the interrupt. This clears IRQ but we will
 ; keep running because FCK runs off IRQ or ISRV.
@@ -957,12 +957,11 @@ interrupt:
 	ld A,(irqrst_mask)
 	ld (mmu_dack),A
 
-; Pop the status register and check the Command Memory Write 
+; Read the saved status and check the Command Memory Write
 ; (CMWR). If not set, go on to check the reset bit.
 
 int_cmwr:
-	pop A
-	push A
+	ld A,(saved_sr)
 	and A,(cmwr_mask)
 	jp z,int_cmrst
 
@@ -991,24 +990,21 @@ int_write:
 	ld (cmd_cnt),A
 	jp int_done
 
-; Load the status register and check the CMRST bit. If 
+; Read the saved status and check the CMRST bit. If
 ; set, clear Command Memory Full and reset the byte counter 
 ; to zero.
 
 int_cmrst:
-	pop A
-	push A
+	ld A,(saved_sr)
 	and A,(cmrst_mask)
 	jp z,int_done
 	ld A,(0)
 	ld (mmu_cmp),A
 	ld (cmd_cnt),A
 
-; Pop the status register to restore the stack. Restore
-; registers and return from interrupt.
+; Restore registers and return from interrupt.
 
 int_done:
-	pop A
 	pop IX
 	pop A
 	pop F
@@ -1132,30 +1128,7 @@ configuration_reader:
 	jp nz,conf_default
 	ld A,(conf_keyl)
 	sub A,(key_confl)
-	jp nz,conf_default
-
-; Older blocks can contain a stale index for a disabled signal.
-; Clear only those indices, preserving all enabled phases in RAM.
-
-	ld A,(x1_xpd_ptr)
-	push A
-	pop IX
-	ld A,(num_signals)
-	ld (reg_C),A
-conf_period:
-	ld A,(IX)
-	sub A,(0)
-	inc IX
-	jp nz,conf_next
-	ld (IX),A
-conf_next:
-	inc IX
-	inc IX
-	ld A,(reg_C)
-	sub A,(1)
-	ld (reg_C),A
-	jp nz,conf_period
-	jp conf_pressure
+	jp z,conf_done
 
 ; Invalid configuration key. Establish default values in
 ; Process RAM. X1-X4 transmit at 256 SPS with successive
@@ -1165,6 +1138,8 @@ conf_next:
 
 conf_default:
 	ld A,(0)
+	ld (p_xpd),A     ; pressure is reserved
+	ld (p_idx),A
 	ld (temp_mth),A  ; zero measurement timer HI
 	ld (temp_mtl),A  ; zero measurement timer LO
 	ld (z_state),A   ; no startup impedance check
@@ -1227,12 +1202,7 @@ conf_default:
 	ld A,(z_disable)
 	ld (z_mask),A    ; disable impedance scheduling
 
-; Pressure is reserved in both stored and default configurations.
-
-conf_pressure:
-	ld A,(0)
-	ld (p_xpd),A
-	ld (p_idx),A
+conf_done:
 	ret
 
 ; -----------------------------------------------
