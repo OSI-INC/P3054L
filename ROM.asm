@@ -269,6 +269,7 @@ const acc_rate   0x03EF ; CONFIG2, Filters and Rates.
 ; Configuration of the Pressure Sensor.
 
 const p_ctrl1    0x03F0 ; CTRL_REG1
+const p_ctrl_ptr   0xF0 ; CTRL_REG1 Pointer
 const p_ctrl2    0x03F1 ; CTRL_REG2
 
 ; -----------------------------------------------
@@ -370,6 +371,19 @@ const bma_nm       0x02 ; Normal mode, for CONFIG0
 const bma_r2g      0x06 ; Range +-2g, for CONFIG1
 const bma_r16g     0xC6 ; Range +-16g, for CONFIG1
 const bma_f1       0x00 ; Filter one, for CONFIG2
+
+; -----------------------------------------------
+; Pressure Sensor Constants
+; -----------------------------------------------
+
+const lps_addr     0x5C ; I2C address, SA0 low
+const lps_creg1    0x10 ; CTRL_REG1
+const lps_creg2    0x11 ; CTRL_REG2
+const lps_creg3    0x12 ; CTRL_REG3
+const lps_outxl    0x28 ; Pressure output, lowest byte
+const lps_outl     0x29 ; Pressure output, middle byte
+const lps_outh     0x2A ; Pressure output, highest byte
+const lps_sleep    0x00 ; Power-down, for CTRL_REG1
 
 ; -----------------------------------------------
 ; Sample Memory Locations
@@ -810,6 +824,26 @@ bma_wr:
 	jp i2c_wr
 	
 ; -----------------------------------------------
+; Pressure Sensor Configuration Routine
+; -----------------------------------------------
+
+; Configure the LPS28DFW pressure sensor by writing
+; two consecutive bytes from the configuration block.
+; Modifies A, F, C, H, L, and IX.
+
+lps_config:
+    ld A,(lps_addr)
+    ld (reg_H),A
+    ld A,(lps_creg1)
+    ld (reg_L),A
+    ld A,(2)
+    ld (reg_C),A
+    ld A,(lps_ctrl_ptr)
+    push A
+    pop IX
+    jp i2c_wr
+    
+; -----------------------------------------------
 ; Run-Time Counter Routines
 ; -----------------------------------------------
 
@@ -1138,9 +1172,11 @@ configuration_reader:
 
 conf_default:
 	ld A,(0)
-	ld (p_xpd),A     ; pressure is reserved
-	ld (p_idx),A
-	ld (temp_mth),A  ; zero measurement timer HI
+	ld (p_xpd),A     ; disable pressure readout
+	ld (p_idx),A     ; and transmission
+	ld (p_ctrl1),A   ; put pressure sensor in
+	ld (p_ctrl2),A   ; power-down mode
+    ld (temp_mth),A  ; zero measurement timer HI
 	ld (temp_mtl),A  ; zero measurement timer LO
 	ld (z_state),A   ; no startup impedance check
 
@@ -1290,6 +1326,7 @@ boot:
 
     call tmp_measure
     call bma_config
+    call lps_config
 
 ; Initialize the random number generator with the bottom
 ; byte of the sensor identifier.
@@ -1425,22 +1462,35 @@ td_zacc:
 	call td_transmit
 
 td_temp:
-	ld A,(temp_idx)
-	sub A,(1)
-	jp c,td_done
-	ld (temp_idx),A
-	jp nz,td_done
-	ld A,(temp_xpd)
-	ld (temp_idx),A
-	ld A,(sm_temp)
-	ld (mmu_saddr),A
-	ld A,(temp_xch)
-	call td_transmit
+    ld A,(temp_idx)
+    sub A,(1)
+    jp c,td_p
+    ld (temp_idx),A
+    jp nz,td_p
+    ld A,(temp_xpd)
+    ld (temp_idx),A
+    ld A,(sm_temp)
+    ld (mmu_saddr),A
+    ld A,(temp_xch)
+    call td_transmit
+
+td_p:
+    ld A,(p_idx)
+    sub A,(1)
+    jp c,td_done
+    ld (p_idx),A
+    jp nz,td_done
+    ld A,(p_xpd)
+    ld (p_idx),A
+    ld A,(sm_p)
+    ld (mmu_saddr),A
+    ld A,(p_xch)
+    call td_transmit
 
 td_done:
-	ld A,(td_mask)
-	ld (mmu_dack),A
-	ret
+    ld A,(td_mask)
+    ld (mmu_dack),A
+    ret
 
 ; Transmit the selected sample on channel A. Hardware suspends
 ; the processor clock until transmission completes. Only an ADC
@@ -1786,8 +1836,9 @@ sr_temp:
 	call tmp_measure
 sr_temp_done:
 
-; Read each axis whose index is one. The dispatcher decrements
-; the indices after the Sensor Reader has finished all three checks.
+; Read the BMA400 accelerometer. We read each axis whose index is 
+; one. The dispatcher decrements the indices after the Sensor Reader 
+; has finished all three checks.
 
 sr_accx:
 	ld A,(xacc_idx)
@@ -1815,6 +1866,30 @@ sr_accz:
 	ld (mmu_saddr),A
 	ld A,(bma_z)
 	call sr_acc_read
+	
+; Read the LPS28DFW pressure sensor, provided its index is one.
+
+sr_p:
+    ld A,(p_idx)
+    sub A,(1)
+    jp nz,sr_runtime
+    ld A,(sm_p)
+    ld (mmu_saddr),A
+    ld A,(lps_outl)
+    ld (reg_L),A
+    ld A,(lps_addr)
+    ld (reg_H),A
+    ld A,(2)
+    ld (reg_C),A
+    ld A,(scr_0_ptr)
+    push A
+    pop IX
+    call i2c_rd
+    ld A,(scr_1)
+    ld (mmu_srlb),A
+    ld A,(scr_0)
+    ld (mmu_srlb),A
+    call sample_store
 
 ; Increment the volatile nineteen-bit run-time 
 ; counter. If we are at a 256 / 1024 Hz = 250 ms 
