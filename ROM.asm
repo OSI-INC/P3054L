@@ -209,6 +209,7 @@ const x4_idx     0x03D3 ; X4 Transmit Index
 const xacc_xch   0x03D4 ; X Acc Channel
 const xacc_xpd   0x03D5 ; X Acc Transmit Period
 const xacc_idx   0x03D6 ; X Acc Transmit Index
+const xacc_idx_ptr 0xD6 ; X Acc Transmit Index Pointer
 const yacc_xch   0x03D7 ; Y Acc Channel
 const yacc_xpd   0x03D8 ; Y Acc Transmit Period
 const yacc_idx   0x03D9 ; Y Acc Transmit Index
@@ -218,6 +219,7 @@ const zacc_idx   0x03DC ; Z Acc Transmit Index
 const temp_xch   0x03DD ; Temperature Transmit Channel 
 const temp_xpd   0x03DE ; Temperature Transmit Period
 const temp_idx   0x03DF ; Temperature Transmit Index
+const temp_idx_ptr 0xDF ; Temperature Transmit Index Pointer
 const p_xch      0x03E0 ; Pressure Transmit Channel 
 const p_xpd      0x03E1 ; Pressure Transmit Period
 const p_idx      0x03E2 ; Pressure Transmit Index
@@ -373,6 +375,7 @@ const bma_sleep    0x00 ; Sleep mode, for CONFIG0
 const bma_lpm      0x01 ; Low-Power mode, for CONFIG0
 const bma_lpm3     0x61 ; Low-power mode, OSR 3, for CONFIG0
 const bma_nm       0x02 ; Normal mode, for CONFIG0
+const bma_mode_mask 0x03 ; Power mode bits in CONFIG0
 const bma_r2g      0x06 ; Range +-2g, for CONFIG1
 const bma_r16g     0xC6 ; Range +-16g, for CONFIG1
 const bma_f1       0x00 ; Filter one, for CONFIG2
@@ -412,6 +415,7 @@ const sm_temp      0x07 ; Temperature
 const sm_p         0x08 ; Pressure
 const sm_payload   0x0E ; Announcement Payload Message
 const sm_identity  0x0F ; Announcement Identity Message
+const sm_digital_end 0x09 ; First empty sample location
 
 ; -----------------------------------------------
 ; Bit Masks and Bit Clears for Control Registers.
@@ -1419,70 +1423,71 @@ td_x4:
 	ld A,(x4_xch)
 	call td_adc
 
+; Dispatch the digital sensor signals using a common loop.
+; When the accelerometer is asleep, start with temperature.
+; Otherwise, start with the X acceleration coordinate.
+; IX points to the transmit index and reg_B contains the
+; corresponding Sample Memory address.
+
 td_xacc:
-	ld A,(xacc_idx)
-	sub A,(1)
-	jp c,td_yacc
-	ld (xacc_idx),A
-	jp nz,td_yacc
-	ld A,(xacc_xpd)
-	ld (xacc_idx),A
-	ld A,(sm_accx)
-	ld (mmu_saddr),A
-	ld A,(xacc_xch)
-	call td_transmit
+    ld A,(acc_state)
+    and A,(bma_mode_mask)
+    jp z,td_digital_sleep
 
-td_yacc:
-	ld A,(yacc_idx)
-	sub A,(1)
-	jp c,td_zacc
-	ld (yacc_idx),A
-	jp nz,td_zacc
-	ld A,(yacc_xpd)
-	ld (yacc_idx),A
-	ld A,(sm_accy)
-	ld (mmu_saddr),A
-	ld A,(yacc_xch)
-	call td_transmit
+    ld A,(sm_accx)
+    ld (reg_B),A
+    ld A,(xacc_idx_ptr)
+    jp td_digital_start
 
-td_zacc:
-	ld A,(zacc_idx)
-	sub A,(1)
-	jp c,td_temp
-	ld (zacc_idx),A
-	jp nz,td_temp
-	ld A,(zacc_xpd)
-	ld (zacc_idx),A
-	ld A,(sm_accz)
-	ld (mmu_saddr),A
-	ld A,(zacc_xch)
-	call td_transmit
-
-td_temp:
-    ld A,(temp_idx)
-    sub A,(1)
-    jp c,td_p
-    ld (temp_idx),A
-    jp nz,td_p
-    ld A,(temp_xpd)
-    ld (temp_idx),A
+td_digital_sleep:
     ld A,(sm_temp)
-    ld (mmu_saddr),A
-    ld A,(temp_xch)
-    call td_transmit
+    ld (reg_B),A
+    ld A,(temp_idx_ptr)
 
-td_p:
-    ld A,(p_idx)
+td_digital_start:
+    push A
+    pop IX
+
+; Decrement the index unless it is zero. Transmit when
+; the decremented index is zero, reloading the period.
+
+td_digital_loop:
+    ld A,(IX)
     sub A,(1)
-    jp c,td_done
-    ld (p_idx),A
-    jp nz,td_done
-    ld A,(p_xpd)
-    ld (p_idx),A
-    ld A,(sm_p)
+    jp c,td_digital_next
+    ld (IX),A
+    jp nz,td_digital_next
+
+    dec IX
+    ld A,(IX)
+    inc IX
+    ld (IX),A
+
+    ld A,(reg_B)
     ld (mmu_saddr),A
-    ld A,(p_xch)
+
+    dec IX
+    dec IX
+    ld A,(IX)
     call td_transmit
+    inc IX
+    inc IX
+
+; Advance to the next configuration record and Sample
+; Memory address. Terminate after the pressure sensor.
+
+td_digital_next:
+    inc IX
+    inc IX
+    inc IX
+
+    ld A,(reg_B)
+    add A,(1)
+    ld (reg_B),A
+    sub A,(sm_p+1)
+    jp nz,td_digital_loop
+    
+; Done with dispatch.
 
 td_done:
     ld A,(td_mask)
@@ -1833,10 +1838,17 @@ sr_temp:
 	call tmp_measure
 sr_temp_done:
 
+; Check to see if the accelerometer is awake, which we do by 
+; checking its configuration block state byte.
+
+    ld A,(acc_state)
+    and A,(bma_mode_mask)
+    jp z,sr_p
+
 ; Read the BMA400 accelerometer. We read each axis whose index is 
 ; one. The dispatcher decrements the indices after the Sensor Reader 
 ; has finished all three checks.
-
+    
 sr_accx:
 	ld A,(xacc_idx)
 	sub A,(1)
