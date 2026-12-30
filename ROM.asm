@@ -59,11 +59,11 @@ const mmu_i2cZ1  0x0285
 ; Working Registers and Scratch Variables
 ; -----------------------------------------------
 
-const reg_B      0x0387
-const reg_B_ptr    0x87
-const reg_C      0x0388
-const reg_D      0x0389
-const reg_E      0x038A
+const reg_B      0x03BA
+const reg_B_ptr    0xBA
+const reg_C      0x038A
+const reg_D      0x03BC
+const reg_E      0x03BB
 const reg_H      0x038B
 const reg_L      0x038C
 const scr_0      0x038D
@@ -100,30 +100,46 @@ const rand_state 0x03B9 ; Random number register
 ; -----------------------------------------------
 
 ; The volatile portion of the run-time counter occupies
-; three bytes. The non-volatile portion occupies two
-; bytes, followed by their complements. We reserve
-; locations 0x0380-0x038F for the sixteen-byte NVM
-; write record and 0x03BA-0x03BD for the four-byte
-; NVM read buffer. We use little-endian byte ordering
-; for storage of the run-time counter.
+; three bytes in reserved configuration RAM. The NVM record
+; occupies 0x0380-0x038F, with ten significant bytes: the
+; run-time counter and its complements in little-endian order,
+; followed by the charge counter and its complements in
+; big-endian order. The NVM read buffer is 0x03F5-0x03FE.
 
-const rt_ptr       0x80 ; Run-Time Record Pointer
-const rt_l       0x0380 ; Non-volatile counter, LO
-const rt_h       0x0381 ; Non-volatile counter, HI
+const rt_ptr       0x80 ; NVM write record pointer
+const rt_l       0x0380 ; Run-time counter, LO
+const rt_h       0x0381 ; Run-time counter, HI
 const rt_nl      0x0382 ; Complement of LO
 const rt_nh      0x0383 ; Complement of HI
-const rt_0       0x0384 ; Volatile counter, LO
-const rt_1       0x0385 ; Volatile counter, MID
-const rt_2       0x0386 ; Volatile counter, HI
+
+const charge_h   0x0384 ; Charge counter, HI
+const charge_m   0x0385 ; Charge counter, MID
+const charge_l   0x0386 ; Charge counter, LO
+const charge_nh  0x0387 ; Complement of HI
+const charge_nm  0x0388 ; Complement of MID
+const charge_nl  0x0389 ; Complement of LO
+
+const rt_0       0x03C2 ; Volatile counter, LO
+const rt_1       0x03C3 ; Volatile counter, MID
+const rt_2       0x03C4 ; Volatile counter, HI
+
 const rt_page_a    0x10 ; NVM page, even counter values
 const rt_page_b    0x20 ; NVM page, odd counter values
-const rt_rd_ptr    0xBA ; Pointer to the read buffer
-const rt_rd_l    0x03BA ; Counter from NVM, LO
-const rt_rd_h    0x03BB ; Counter from NVM, HI
-const rt_rd_nl   0x03BC ; Negated counter from NVM, LO
-const rt_rd_nh   0x03BD ; Negated counter from NVM, HI
-const rt_record_len   4 ; Counter and complement, two bytes each
-const rt_2_max        8 ; Non-volatile save period, units of 64 s
+const rt_rd_ptr    0xF5 ; NVM read record pointer
+
+const rt_rd_l      0x03F5
+const rt_rd_h      0x03F6
+const rt_rd_nl     0x03F7
+const rt_rd_nh     0x03F8
+const charge_rd_h  0x03F9
+const charge_rd_m  0x03FA
+const charge_rd_l  0x03FB
+const charge_rd_nh 0x03FC
+const charge_rd_nm 0x03FD
+const charge_rd_nl 0x03FE
+
+const rt_record_len  10 ; Significant bytes in record
+const rt_2_max        8 ; Save period in units of 64 s
 
 ; -----------------------------------------------
 ; Calibration Block
@@ -174,13 +190,11 @@ const conf_ptr     0xC0
 const conf_keyh  0x03C0 ; Configuration Key, HI byte
 const conf_keyl  0x03C1 ; Configuration Key, LO byte
 
-; We have reserved bytes here for version and date codes
-; to be implemented later. Until used, these should be
-; set to zero by the configuration block generator.
+; Locations 0x03C2-0x03C4 are used by the volatile run-time
+; counter after configuration readout. The following bytes
+; remain reserved. The configuration generator should set
+; all six bytes to zero.
 
-const conf_r02   0x03C2
-const conf_r03   0x03C3
-const conf_r04   0x03C4 
 const conf_r05   0x03C5 
 const conf_r06   0x03C6 
 const conf_r07   0x03C7 
@@ -243,8 +257,14 @@ const sx1x2_conf 0x03E3 ; Packed SX1X2 control register
 const sx1x2_def    0x12 ; Default value of SX1X2
 const sx3x4_conf 0x03E4 ; Packed SX3X4 control register
 const sx3x4_def    0x52 ; Default value of SX3X4
-const conf_r37   0x03E5 ; Reserved
-const conf_r38   0x03E6 ; Reserved
+
+; We use the next two configuration bytes for a current
+; consumption value provided by the configuration block
+; in units of microamp.
+
+const current_h  0x03E5 ; Current HI
+const current_l  0x03E6 ; Current LO
+const current_def   150 ; Default current, microamp
 const conf_r39   0x03E7 ; Reserved
 
 ; Scheduled Impedance Measurement
@@ -297,6 +317,8 @@ const at_conf         4 ; Confirmation with Identity
 const at_ver          5 ; Version Number
 const at_runtime_h    6 ; Accumulated Run Time, HI
 const at_runtime_l    7 ; Accumulated Run Time, LO
+const at_charge_h     8 ; Accumulated Charge, HI
+const at_charge_m     9 ; Accumulated Charge, MID
 
 ; -----------------------------------------------
 ; Telemetry Command Operation Codes
@@ -868,15 +890,15 @@ lps_config:
 ; the NVM copy of the counter from being corrupted by 
 ; a power failure during a write to NVM. When reading 
 ; The counter, we always have two values to choose from
-; and one of them is guaranteed to be valid. The
-; sixteen-bit counter we increment every 512 s, and
-; we store it every time we increment it.
+; and one of them is should remain valid following
+; an interrupted write. The sixteen-bit counter we 
+; increment every 512 s, and we store it every time we 
+; increment it.
 
 ; Announce both bytes of the sixteen-bit non-volatile
-; run-time counter. The HI byte increments every
-; 131072 s and the LO byte increments every 512 s.
-; We announce the HI byte first, then the LO byte,
-; using a tail call for the second announcement.
+; run-time counter and the top two bytes of the
+; twenty-four bit non-volatile charge-consumption
+; counter.
 
 runtime_announce:
 	ld A,(rt_h)
@@ -886,21 +908,42 @@ runtime_announce:
 	ld A,(rt_l)
 	ld (reg_C),A
 	ld A,(at_runtime_l)
-	jp annc_transmit
-		
+	call annc_transmit
+    ld A,(charge_h)
+    ld (reg_C),A
+    ld A,(at_charge_h)
+    call annc_transmit
+    ld A,(charge_m)
+    ld (reg_C),A
+    ld A,(at_charge_m)
+    jp annc_transmit
+    		
 ; Calculate the complements of the two run-time
-; counter bytes. Write the sixteen-byte record to
+; counter bytes and the three charge counter 
+; bytes. Write the sixteen-byte record to
 ; one of two alternating NVM pages, according to
-; the least significant bit of the counter.
+; the least significant bit of the counter. We 
+; negate the low byte of the run-time counter last
+; so that it is in A to perform the NVM page 
+; selection.
 
 runtime_save:
+    ld A,(charge_h)
+    xor A,(0xFF)
+    ld (charge_nh),A
+    ld A,(charge_m)
+    xor A,(0xFF)
+    ld (charge_nm),A
+    ld A,(charge_l)
+    xor A,(0xFF)
+    ld (charge_nl),A
 	ld A,(rt_h)
 	xor A,(0xFF)
 	ld (rt_nh),A
 	ld A,(rt_l)
 	xor A,(0xFF)
 	ld (rt_nl),A
-
+    
 ; Select the NVM page using the complemented parity.
 
 	and A,(1)
@@ -921,20 +964,25 @@ rt_save_page:
 	ld A,(1)
 	jp nvm_wr16
 
-; Initialize the run-time counter to zero. Read
-; both NVM records, retaining the larger valid
-; counter. We do not accommodate rollover of the
-; sixteen-bit non-volatile counter, which occurs
-; after approximately 388 days in production.
+; Initialize the run-time and charge-consumption 
+; counters to zero. Read both NVM records, retaining 
+; the larger valid counter. We do not accommodate 
+; rollover of the sixteen-bit run-time counter, 
+; which occurs after approximately 388 days, nor
+; the rollover of the twenty-four bit charge-consumption
+; counter.
 
 runtime_read:
-	ld A,(0)
-	ld (rt_l),A
-	ld (rt_h),A
-	ld A,(rt_page_a)
-	call runtime_read_page
-	ld A,(rt_page_b)
-
+    ld A,(0)
+    ld (rt_l),A
+    ld (rt_h),A
+    ld (charge_h),A
+    ld (charge_m),A
+    ld (charge_l),A
+    ld A,(rt_page_a)
+    call runtime_read_page
+    ld A,(rt_page_b)
+    
 ; Fall through into runtime_read_page for the second
 ; read. Its return takes us directly back to the
 ; caller of runtime_read. The page read routine reads
@@ -952,7 +1000,9 @@ runtime_read_page:
 	pop IX
 	call i2c_rd
 
-; Check both complementary bytes.
+; Check both complementary bytes of the run-time
+; counter and all three complementary bytes of the 
+; charge counter.
 
 	ld A,(rt_rd_l)
 	xor A,(rt_rd_nl)
@@ -961,7 +1011,19 @@ runtime_read_page:
 	ld A,(rt_rd_h)
 	xor A,(rt_rd_nh)
 	sub A,(0xFF)
-	jp nz,runtime_read_done
+    jp nz,runtime_read_done
+    ld A,(charge_rd_h)
+    xor A,(charge_rd_nh)
+    sub A,(0xFF)
+    jp nz,runtime_read_done
+    ld A,(charge_rd_m)
+    xor A,(charge_rd_nm)
+    sub A,(0xFF)
+    jp nz,runtime_read_done
+    ld A,(charge_rd_l)
+    xor A,(charge_rd_nl)
+    sub A,(0xFF)
+    jp nz,runtime_read_done
 
 ; Compare the candidate counter with the existing
 ; counter using sixteen-bit subtraction.
@@ -972,13 +1034,20 @@ runtime_read_page:
 	sbc A,(rt_h)
 	jp c,runtime_read_done
 
-; Adopt the candidate counter.
+; Adopt the candidate run-time counter and
+; charge counter.
 
 	ld A,(rt_rd_l)
 	ld (rt_l),A
 	ld A,(rt_rd_h)
 	ld (rt_h),A
-
+    ld A,(charge_rd_h)
+    ld (charge_h),A
+    ld A,(charge_rd_m)
+    ld (charge_m),A
+    ld A,(charge_rd_l)
+    ld (charge_l),A
+    
 runtime_read_done:
 	ret
 
@@ -1194,6 +1263,7 @@ conf_default:
     ld (temp_mth),A    ; zero measurement timer HI
 	ld (temp_mtl),A    ; zero measurement timer LO
 	ld (z_state),A     ; no startup impedance check
+    ld (current_h),A   ; top byte of current is zero	
 
 	ld A,(1)
 	ld (x1_xch),A      ; X1 on channel 1
@@ -1252,7 +1322,10 @@ conf_default:
     ld (sx1x2_conf),A  ; and coupling for the
     ld A,(sx3x4_def)   ; analog inputs.
     ld (sx3x4_conf),A 
-    
+
+    ld A,(current_def) ; assign default current
+    ld (current_l),A   ; value.
+        
 conf_done:
 	ret
 
@@ -1312,9 +1385,9 @@ boot:
 	ld A,(calib_idl)
 	ld (rand_state),A
 		
-; Initialize the volatile run-time counter, recover
-; the non-volatile run-time counter from NVM, and
-; announce the accumulated operating time.
+; Initialize the volatile run-time counters, recover the 
+; non-volatile run-time and charge consumption counters 
+; from NVM, and announce the accumulated operating time.
 
 	ld A,(0)
 	ld (rt_0),A
@@ -1654,7 +1727,8 @@ check_ver:
 	jp cmd_loop
 check_ver_end:
 
-; Announce the accumulated operating time.
+; Announce the accumulated operating time and charge
+; consumption.
 
 check_runtime:
 	ld A,(cmd_opcode)
@@ -1778,8 +1852,9 @@ annc_transmit:
 ; accelerometer coordinates, and the pressure sensor as
 ; required by the telemetry protocol, storing their
 ; measurements in Sample Memory. It also maintains the 
-; run-time counter, periodically saving the accumulated time
-; to NVM and announcing it. Acquisition and accumulation
+; run-time counter and the charge-consumption counter,
+; periodically saving both to NVM and announcing their
+; top sixteen bits. Acquisition and accumulation
 ; of ADC samples take place autonomously in firmware.
 ; The Sensor Reader runs nominally 1024 times per second.
 
@@ -1918,7 +1993,7 @@ sr_runtime:
 
 ; Every 64 seconds, increment the upper byte of
 ; the volatile counter. When it reaches rt_2_max,
-; increment and save the non-volatile counter.
+; increment and save both non-volatile counters.
 
 sr_runtime_mid:
 	ld A,(rt_2)
@@ -1935,8 +2010,8 @@ sr_runtime_mid:
 	jp z,sr_zon
 	jp sr_runtime_done
     
-; Every 512 seconds, increment and save the
-; non-volatile run-time counter and announce it.
+; Every 512 seconds, increment run-time counter and 
+; the charge-consumption counter.
 
 sr_runtime_save:
 	ld (rt_2),A
@@ -1946,8 +2021,22 @@ sr_runtime_save:
 	ld A,(rt_h)
 	adc A,(0)
 	ld (rt_h),A
+    ld A,(charge_l)
+    add A,(current_l)
+    ld (charge_l),A
+    ld A,(charge_m)
+    adc A,(current_h)
+    ld (charge_m),A
+    ld A,(charge_h)
+    adc A,(0)
+    ld (charge_h),A
+    
+; Save the updated values to the non-volatile memory.
 
 	call runtime_save
+	
+; Announce the new values.
+
 	call runtime_announce
 
 ; Check if a periodic impedance measurement is due.
