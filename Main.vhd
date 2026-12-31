@@ -154,6 +154,16 @@
 -- 5 uA. Disabled channels must have their periods and indices
 -- set to zero in configuration.
 
+-- V2.20 [30-DEC-26] Roll up the I2C sensor readouts, but gate
+-- them with their power mode flags. We save ROM space, but 
+-- increase consumption of I2C readout. Instead of packing the
+-- ADC configurations in the RMC5 program, pack them in the 
+-- Telemaster and upload ready to write to sx1x2 and sx3x4. This
+-- saves more instructions. Now we are able to add support for
+-- an anticipated LPS28DFW pressure sensor and add a charge
+-- consumption counter that uses a consumption provided by the
+-- Telemaster in the configuration block.
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

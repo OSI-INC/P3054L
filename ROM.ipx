@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<DiamondModule name="ROM" module="ROM" VendorName="Lattice Semiconductor Corporation" generator="IPexpress" date="2026 12 30 15:52:46.476" version="7.5" type="Module" synthesis="synplify" source_format="VHDL">
+<DiamondModule name="ROM" module="ROM" VendorName="Lattice Semiconductor Corporation" generator="IPexpress" date="2026 12 30 17:44:42.382" version="7.5" type="Module" synthesis="synplify" source_format="VHDL">
   <Package>
-		<File name="" type="" modified="2026 12 30 15:52:45.275"/>
-		<File name="ROM.lpc" type="lpc" modified="2026 12 30 15:52:43.450"/>
-		<File name="ROM.vhd" type="top_level_vhdl" modified="2026 12 30 15:52:43.544"/>
-		<File name="ROM_tmpl.vhd" type="template_vhdl" modified="2026 12 30 15:52:43.544"/>
-		<File name="c:/kevan/a3054/p3054l/rom.mem" type="mem" modified="2026 12 30 15:52:32.624"/>
-		<File name="tb_ROM_tmpl.vhd" type="testbench_vhdl" modified="2026 12 30 15:52:43.559"/>
+		<File name="" type="" modified="2026 12 30 17:44:40.697"/>
+		<File name="ROM.lpc" type="lpc" modified="2026 12 30 17:44:38.700"/>
+		<File name="ROM.vhd" type="top_level_vhdl" modified="2026 12 30 17:44:38.778"/>
+		<File name="ROM_tmpl.vhd" type="template_vhdl" modified="2026 12 30 17:44:38.778"/>
+		<File name="c:/kevan/a3054/p3054l/rom.mem" type="mem" modified="2026 12 30 17:44:28.342"/>
+		<File name="tb_ROM_tmpl.vhd" type="testbench_vhdl" modified="2026 12 30 17:44:38.794"/>
   </Package>
 </DiamondModule>
